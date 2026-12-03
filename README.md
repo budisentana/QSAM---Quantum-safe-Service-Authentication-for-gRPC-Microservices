@@ -20,8 +20,10 @@ Phase 0: project setup.
 - Handshake and key schedule (Section 4), per-RPC tags with replay
   window (Section 5, default mode), credential fetch (Section 5.4) and
   rekeying (Section 6): done.
-- Not yet: B0, the B2 bearer token, body binding and response tags
-  (optional modes of Section 5.2).
+- Baselines B0 (ECDSA P-256 mTLS over X25519, ES256 JWT) and B2 (B1's
+  channel plus an ML-DSA-65 JWT): done.
+- Not yet: body binding and response tags (optional modes of
+  Section 5.2).
 
 ## Layout
 
@@ -36,7 +38,8 @@ Phase 0: project setup.
 | `qsam/internal/qsamtest` | End-to-end test environment |
 | `proto/` | Protobuf service definition |
 | `scripts/` | Code generation and test-vector cross-check |
-| `baselines/` | B0, B1, B2 comparison configurations (Section 10) |
+| `baselines/b0`, `b1`, `b2` | Comparison configurations (Section 10) |
+| `baselines/bearer` | ES256 / ML-DSA-65 JWT bearer tokens and their gRPC interceptors |
 | `internal/pqpki` | ML-DSA-65 X.509 PKI and TLS 1.3 configurations |
 | `internal/tlswire` | Test-only TLS 1.3 handshake inspector |
 | `experiments/` | Benchmark drivers |
@@ -148,6 +151,26 @@ This builds pinned versions of `buf`, `protoc-gen-go` and
 afterwards. The generated code is committed, so building does not need it.
 `buf.yaml` turns off the naming lint rules that would rename the
 services in Section 7 (for example `qsam.v1.Credentials/Get`).
+
+## Baselines
+
+| ID | Channel | Per-RPC credential | Token size |
+| --- | --- | --- | --- |
+| B0 | TLS 1.3, X25519, ECDSA P-256 mTLS | ES256 JWT | about 255 B |
+| B1 | TLS 1.3, X25519MLKEM768, ML-DSA-65 mTLS | none (mTLS identity) | none |
+| B2 | as B1 | ML-DSA-65 JWT (JOSE alg `ML-DSA-65`) | about 4.6 KB |
+
+Choices not fixed by the spec:
+
+- B0 uses X25519 only, so it has no post-quantum component at all.
+- Tokens carry `iss`, `sub`, `aud`, `iat` and `exp`. The client mints one
+  token and reuses it until 1 minute before it expires, as a client of a
+  token service would. The server verifies the signature on every RPC,
+  with no cache.
+- The token's `sub` is not checked against the mTLS client certificate.
+
+`TestB0IsClassicalMutualTLS` checks B0 on the wire, the same way as the
+B1 test below.
 
 ## Evidence that B1/B2 use post-quantum mutual TLS
 

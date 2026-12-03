@@ -45,69 +45,12 @@ func newPKI(t *testing.T) *pki {
 	return &pki{ca: ca, server: srv, client: cli}
 }
 
-type result struct {
-	server, client       tls.ConnectionState
-	serverErr, clientErr error
-	wire                 *tlswire.Handshake
-	wireErr              error
-}
-
-// runHandshake runs one TLS handshake over loopback TCP, recording the
-// client's view of the wire and its key log.
-func runHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) result {
+func runHandshake(t *testing.T, serverCfg, clientCfg *tls.Config) tlswire.Result {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	r, err := tlswire.Run(serverCfg, clientCfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-
-	type srvOut struct {
-		state tls.ConnectionState
-		err   error
-	}
-	done := make(chan srvOut, 1)
-	go func() {
-		c, err := ln.Accept()
-		if err != nil {
-			done <- srvOut{err: err}
-			return
-		}
-		defer c.Close()
-		tc := tls.Server(c, serverCfg)
-		err = tc.HandshakeContext(context.Background())
-		if err == nil {
-			// Make the client wait for the server's verdict on its
-			// certificate before returning.
-			_, err = tc.Write([]byte{1})
-		}
-		done <- srvOut{tc.ConnectionState(), err}
-	}()
-
-	raw, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	_ = raw.SetDeadline(time.Now().Add(10 * time.Second))
-	rec := tlswire.Record(raw)
-	keyLog := &tlswire.KeyLog{}
-	clientCfg = clientCfg.Clone()
-	clientCfg.KeyLogWriter = keyLog
-	tc := tls.Client(rec, clientCfg)
-
-	var r result
-	r.clientErr = tc.Handshake()
-	if r.clientErr == nil {
-		// In TLS 1.3 a rejected client certificate surfaces on first read.
-		_, r.clientErr = tc.Read(make([]byte, 1))
-	}
-	r.client = tc.ConnectionState()
-	s := <-done
-	r.server, r.serverErr = s.state, s.err
-
-	c2s, s2c := rec.Bytes()
-	r.wire, r.wireErr = tlswire.Analyze(c2s, s2c, keyLog)
 	return r
 }
 
@@ -119,12 +62,12 @@ func TestB1IsPostQuantumMutualTLS(t *testing.T) {
 	r := runHandshake(t,
 		ServerTLSConfig(p.server, p.ca.Pool()),
 		ClientTLSConfig(p.client, p.ca.Pool(), serverName))
-	if r.serverErr != nil || r.clientErr != nil {
-		t.Fatalf("handshake failed: server=%v client=%v", r.serverErr, r.clientErr)
+	if r.ServerErr != nil || r.ClientErr != nil {
+		t.Fatalf("handshake failed: server=%v client=%v", r.ServerErr, r.ClientErr)
 	}
 
 	// 1. What crypto/tls reports on each side.
-	for side, st := range map[string]tls.ConnectionState{"server": r.server, "client": r.client} {
+	for side, st := range map[string]tls.ConnectionState{"server": r.Server, "client": r.Client} {
 		if st.Version != tls.VersionTLS13 {
 			t.Errorf("%s: version = %x, want TLS 1.3", side, st.Version)
 		}
@@ -146,9 +89,9 @@ func TestB1IsPostQuantumMutualTLS(t *testing.T) {
 	}
 
 	// 2. What was actually on the wire.
-	w := r.wire
-	if r.wireErr != nil {
-		t.Fatalf("wire analysis: %v", r.wireErr)
+	w := r.Wire
+	if r.WireErr != nil {
+		t.Fatalf("wire analysis: %v", r.WireErr)
 	}
 	if w.HelloRetryRequest {
 		t.Error("wire: HelloRetryRequest seen")
@@ -217,7 +160,7 @@ func TestB1RequiresClientCertificate(t *testing.T) {
 	cli := ClientTLSConfig(p.client, p.ca.Pool(), serverName)
 	cli.Certificates = nil
 	r := runHandshake(t, ServerTLSConfig(p.server, p.ca.Pool()), cli)
-	if r.serverErr == nil {
+	if r.ServerErr == nil {
 		t.Fatal("server accepted a client without a certificate")
 	}
 }
@@ -228,7 +171,7 @@ func TestB1RejectsClientFromOtherCA(t *testing.T) {
 	r := runHandshake(t,
 		ServerTLSConfig(p.server, p.ca.Pool()),
 		ClientTLSConfig(other.client, p.ca.Pool(), serverName))
-	if r.serverErr == nil {
+	if r.ServerErr == nil {
 		t.Fatal("server accepted a client certificate from an untrusted CA")
 	}
 }
@@ -238,7 +181,7 @@ func TestB1RequiresHybridGroup(t *testing.T) {
 	cli := ClientTLSConfig(p.client, p.ca.Pool(), serverName)
 	cli.CurvePreferences = []tls.CurveID{tls.X25519} // classical only
 	r := runHandshake(t, ServerTLSConfig(p.server, p.ca.Pool()), cli)
-	if r.serverErr == nil || r.clientErr == nil {
+	if r.ServerErr == nil || r.ClientErr == nil {
 		t.Fatal("handshake succeeded without X25519MLKEM768")
 	}
 }
