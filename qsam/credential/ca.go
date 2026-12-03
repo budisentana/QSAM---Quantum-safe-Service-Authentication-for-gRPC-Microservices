@@ -1,13 +1,11 @@
 package credential
 
 import (
+	"crypto/mldsa"
 	"crypto/mlkem"
 	"errors"
 	"fmt"
-	"io"
 	"time"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
 
 // Signer is the issuing side of an issuer. The default implementation is
@@ -52,35 +50,39 @@ func Issue(s Signer, serviceID string, ek []byte, notBefore, notAfter time.Time)
 	return c, nil
 }
 
-// CA is a simple ML-DSA-65 certificate authority (FIPS 204). It signs tbs
-// with an empty context string, as SIG.Sign(issuer_sk, tbs) in Section 3.2;
-// domain separation comes from the "QSAM-CRED-v1" prefix.
+// CA is a simple ML-DSA-65 certificate authority (FIPS 204), built on
+// crypto/mldsa. It signs tbs as pure ML-DSA with an empty context string,
+// as SIG.Sign(issuer_sk, tbs) in Section 3.2; domain separation comes from
+// the "QSAM-CRED-v1" prefix.
 type CA struct {
 	id string
-	sk *mldsa65.PrivateKey
-	pk *mldsa65.PublicKey
+	sk *mldsa.PrivateKey
 }
 
 // NewCA generates a fresh ML-DSA-65 issuer key named id.
-func NewCA(id string, rand io.Reader) (*CA, error) {
+func NewCA(id string) (*CA, error) {
 	if id == "" {
 		return nil, errors.New("qsam/credential: empty issuer_id")
 	}
-	pk, sk, err := mldsa65.GenerateKey(rand)
+	sk, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return nil, err
 	}
-	return &CA{id: id, sk: sk, pk: pk}, nil
+	return &CA{id: id, sk: sk}, nil
 }
 
 // NewCAFromSeed derives the issuer key deterministically from a 32-byte
-// seed. Intended for tests and reproducible experiments.
-func NewCAFromSeed(id string, seed *[mldsa65.SeedSize]byte) (*CA, error) {
+// seed (mldsa.PrivateKeySize). Intended for tests and reproducible
+// experiments.
+func NewCAFromSeed(id string, seed []byte) (*CA, error) {
 	if id == "" {
 		return nil, errors.New("qsam/credential: empty issuer_id")
 	}
-	pk, sk := mldsa65.NewKeyFromSeed(seed)
-	return &CA{id: id, sk: sk, pk: pk}, nil
+	sk, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
+	if err != nil {
+		return nil, err
+	}
+	return &CA{id: id, sk: sk}, nil
 }
 
 func (ca *CA) IssuerID() string { return ca.id }
@@ -89,11 +91,7 @@ func (ca *CA) SigAlg() string   { return SigAlgMLDSA65 }
 // Sign signs tbs using hedged (randomized) ML-DSA-65, the FIPS 204 default.
 // Signatures therefore differ between calls; the signed bytes do not.
 func (ca *CA) Sign(tbs []byte) ([]byte, error) {
-	sig := make([]byte, mldsa65.SignatureSize)
-	if err := mldsa65.SignTo(ca.sk, tbs, nil, true, sig); err != nil {
-		return nil, err
-	}
-	return sig, nil
+	return ca.sk.Sign(nil, tbs, nil)
 }
 
 // Issue is shorthand for Issue(ca, ...).
@@ -102,25 +100,25 @@ func (ca *CA) Issue(serviceID string, ek []byte, notBefore, notAfter time.Time) 
 }
 
 // PublicKey returns the verification key to place in peers' TrustStore.
-func (ca *CA) PublicKey() *MLDSA65Key { return &MLDSA65Key{pk: ca.pk} }
+func (ca *CA) PublicKey() *MLDSA65Key { return &MLDSA65Key{pk: ca.sk.PublicKey()} }
 
 // MLDSA65Key is an ML-DSA-65 issuer verification key.
 type MLDSA65Key struct {
-	pk *mldsa65.PublicKey
+	pk *mldsa.PublicKey
 }
 
-// ParseMLDSA65Key parses a packed ML-DSA-65 public key.
+// ParseMLDSA65Key parses an encoded ML-DSA-65 public key (FIPS 204).
 func ParseMLDSA65Key(b []byte) (*MLDSA65Key, error) {
-	var pk mldsa65.PublicKey
-	if err := pk.UnmarshalBinary(b); err != nil {
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), b)
+	if err != nil {
 		return nil, err
 	}
-	return &MLDSA65Key{pk: &pk}, nil
+	return &MLDSA65Key{pk: pk}, nil
 }
 
 func (k *MLDSA65Key) SigAlg() string { return SigAlgMLDSA65 }
 func (k *MLDSA65Key) Bytes() []byte  { return k.pk.Bytes() }
 
 func (k *MLDSA65Key) Verify(tbs, sig []byte) bool {
-	return mldsa65.Verify(k.pk, tbs, nil, sig)
+	return mldsa.Verify(k.pk, tbs, sig, nil) == nil
 }

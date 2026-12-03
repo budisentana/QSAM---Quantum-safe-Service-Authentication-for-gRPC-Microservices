@@ -2,8 +2,8 @@ package credential
 
 import (
 	"bytes"
+	"crypto/mldsa"
 	"crypto/mlkem"
-	"crypto/rand"
 	"errors"
 	"testing"
 	"time"
@@ -16,9 +16,9 @@ var (
 
 func newTestCA(t *testing.T) *CA {
 	t.Helper()
-	var seed [32]byte
-	copy(seed[:], "qsam test issuer seed, not real")
-	ca, err := NewCAFromSeed("qsam-test-ca", &seed)
+	seed := make([]byte, mldsa.PrivateKeySize)
+	copy(seed, "qsam test issuer seed, not real")
+	ca, err := NewCAFromSeed("qsam-test-ca", seed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestIssueAndVerify(t *testing.T) {
 	trust := TrustStore{ca.IssuerID(): ca.PublicKey()}
 
 	if c.Version != 1 || c.KEMAlg != "ML-KEM-768" || c.SigAlg != "ML-DSA-65" ||
-		c.IssuerID != "qsam-test-ca" || len(c.EK) != 1184 || len(c.Sig) != 3309 {
+		c.IssuerID != "qsam-test-ca" || len(c.EK) != 1184 || len(c.Sig) != mldsa.MLDSA65SignatureSize {
 		t.Fatalf("unexpected credential fields: %+v", c)
 	}
 	if err := c.Verify(trust, t0.Add(time.Hour)); err != nil {
@@ -141,7 +141,7 @@ func TestVerifyDetectsTampering(t *testing.T) {
 func TestVerifyRejectsOtherIssuerKey(t *testing.T) {
 	ca := newTestCA(t)
 	c, _ := issue(t, ca)
-	other, err := NewCA("qsam-test-ca", rand.Reader) // same id, different key
+	other, err := NewCA("qsam-test-ca") // same id, different key
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,8 +207,11 @@ func TestIssueRejects(t *testing.T) {
 	if _, err := ca.Issue("orders.prod", ek, t1, t0); err == nil {
 		t.Error("not_after before not_before accepted")
 	}
-	if _, err := NewCA("", rand.Reader); err == nil {
+	if _, err := NewCA(""); err == nil {
 		t.Error("empty issuer_id accepted")
+	}
+	if _, err := NewCAFromSeed("x", make([]byte, 31)); err == nil {
+		t.Error("short seed accepted")
 	}
 }
 
@@ -232,5 +235,8 @@ func TestParseMLDSA65Key(t *testing.T) {
 	}
 	if _, err := ParseMLDSA65Key([]byte("short")); err == nil {
 		t.Error("short key accepted")
+	}
+	if len(ca.PublicKey().Bytes()) != mldsa.MLDSA65PublicKeySize {
+		t.Error("unexpected public key size")
 	}
 }
