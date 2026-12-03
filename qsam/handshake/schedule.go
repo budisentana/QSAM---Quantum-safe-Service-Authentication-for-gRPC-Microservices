@@ -107,17 +107,22 @@ func ConfB(kConf [KeySize]byte, th [sha256.Size]byte) [TagSize]byte {
 	return out
 }
 
-// Tag computes the per-RPC tag (Section 5.2, default mode):
+// Tag computes a per-RPC tag (Section 5.2):
 //
-//	tag = HMAC(K_c2s, "QSAM-RPC-v1" || sid || u64(seq) || lp(method))
-func Tag(kC2S [KeySize]byte, sid [SIDSize]byte, seq uint64, method string) [TagSize]byte {
-	m := hmac.New(sha256.New, kC2S[:])
+//	tag = HMAC(key, "QSAM-RPC-v1" || sid || u64(seq) || lp(method) [|| bodyHash])
+//
+// key is K_c2s for requests and K_s2c for response tags. bodyHash is
+// H(request_bytes) or H(response_bytes) in body-binding mode, and nil
+// otherwise.
+func Tag(key [KeySize]byte, sid [SIDSize]byte, seq uint64, method string, bodyHash []byte) [TagSize]byte {
+	m := hmac.New(sha256.New, key[:])
 	m.Write([]byte(tagLabel))
 	m.Write(sid[:])
 	var s [8]byte
 	binary.BigEndian.PutUint64(s[:], seq)
 	m.Write(s[:])
 	writeLP(m, []byte(method))
+	m.Write(bodyHash)
 	var out [TagSize]byte
 	m.Sum(out[:0])
 	return out

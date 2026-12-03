@@ -141,13 +141,17 @@ func TestClientWithoutQSAMRejected(t *testing.T) {
 	}
 }
 
-// rawCall sends Check with hand-made QSAM metadata.
-func rawCall(ctx context.Context, cc grpc.ClientConnInterface, sid [handshake.SIDSize]byte, seq uint64, tag []byte) error {
+// withQSAM adds hand-made QSAM request metadata to ctx.
+func withQSAM(ctx context.Context, sid [handshake.SIDSize]byte, seq uint64, tag []byte) context.Context {
 	var sb [8]byte
 	binary.BigEndian.PutUint64(sb[:], seq)
-	ctx = metadata.AppendToOutgoingContext(ctx,
+	return metadata.AppendToOutgoingContext(ctx,
 		interceptor.MDSID, string(sid[:]), interceptor.MDSeq, string(sb[:]), interceptor.MDTag, string(tag))
-	return check(ctx, cc)
+}
+
+// rawCall sends Check with hand-made QSAM metadata.
+func rawCall(ctx context.Context, cc grpc.ClientConnInterface, sid [handshake.SIDSize]byte, seq uint64, tag []byte) error {
+	return check(withQSAM(ctx, sid, seq, tag), cc)
 }
 
 const checkMethod = "/grpc.health.v1.Health/Check"
@@ -264,7 +268,7 @@ func TestRekeyAfterMaxCallsWithGrace(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		seq, tag := sess.Next(checkMethod)
+		seq, tag := sess.Next(checkMethod, nil)
 		return sess, rawCall(ctx, cc, sess.SID(), seq, tag[:])
 	}
 
@@ -384,6 +388,6 @@ func TestServerConfigErrors(t *testing.T) {
 // tagWith computes a tag with the session's keys without advancing its
 // counter; tests use it to build hand-made RPC metadata.
 func tagWith(s *handshake.ClientSession, seq uint64, method string) []byte {
-	t := s.Tag(seq, method)
+	t := s.Tag(seq, method, nil)
 	return t[:]
 }

@@ -3,8 +3,21 @@
 // QSAM handshake and credential RPCs carries the metadata entries
 // qsam-sid-bin, qsam-seq-bin and qsam-tag-bin.
 //
-// This implements the default mode: no body binding and no response tags
-// (Section 5.2); those optional modes are not implemented yet.
+// The optional modes of Section 5.2 follow handshake.Mode, which client
+// and server must set alike:
+//
+//   - Body binding: unary request tags also cover H(request_bytes), the
+//     exact bytes on the wire. Streams are tagged when they open, before
+//     any message exists, so their tags never cover a body.
+//   - Response tags: the server tags OK unary responses with K_s2c (and
+//     H(response_bytes) under body binding) in the trailer qsam-rtag-bin,
+//     and the client rejects a response without a valid tag. Error
+//     responses and streams are not tagged.
+//
+// Install everything with ServerOptions and DialOptions. Under body
+// binding the client interceptor hands later interceptors and the
+// transport an already encoded request, so it should be the last client
+// interceptor in the chain.
 package interceptor
 
 import (
@@ -20,45 +33,61 @@ import (
 	"github.com/budisentana/qsam/qsam/handshake"
 )
 
-// Metadata keys (Section 5.1).
+// Metadata keys. The first three are Section 5.1; MDRespTag carries the
+// optional response tag.
 const (
-	MDSID = "qsam-sid-bin"
-	MDSeq = "qsam-seq-bin"
-	MDTag = "qsam-tag-bin"
+	MDSID     = "qsam-sid-bin"
+	MDSeq     = "qsam-seq-bin"
+	MDTag     = "qsam-tag-bin"
+	MDRespTag = "qsam-rtag-bin"
 )
 
-var errAuth = status.Error(codes.Unauthenticated, "qsam: unauthenticated")
+var (
+	errAuth     = status.Error(codes.Unauthenticated, "qsam: unauthenticated")
+	errRespAuth = status.Error(codes.Unauthenticated, "qsam: response not authenticated")
+)
 
 type peerKey struct{}
 
 // PeerServiceID returns the authenticated caller's service_id inside a
 // server handler.
 func PeerServiceID(ctx context.Context) (string, bool) {
-	id, ok := ctx.Value(peerKey{}).(string)
-	return id, ok
+	c, ok := ctx.Value(peerKey{}).(*handshake.Caller)
+	if !ok {
+		return "", false
+	}
+	return c.ServiceID, true
 }
 
 // ServerOptions returns everything a grpc.Server needs for QSAM: the
-// connection tracker and the unary and stream interceptors. Also call
-// s.Register on the server.
+// connection tracker, the interceptors and, under body binding, the
+// codec. Also call s.Register on the server.
 func ServerOptions(s *handshake.Server) []grpc.ServerOption {
-	return []grpc.ServerOption{
-		grpc.StatsHandler(s.StatsHandler()),
-		grpc.ChainUnaryInterceptor(UnaryServerInterceptor(s)),
-		grpc.ChainStreamInterceptor(StreamServerInterceptor(s)),
+	var codec *bodyCodec
+	opts := []grpc.ServerOption{grpc.StatsHandler(s.StatsHandler())}
+	if s.Mode().BodyBinding {
+		codec = newBodyCodec(true)
+		opts = append(opts, grpc.ForceServerCodecV2(codec))
 	}
+	return append(opts,
+		grpc.ChainUnaryInterceptor(unaryServer(s, codec)),
+		grpc.ChainStreamInterceptor(streamServer(s, codec)))
 }
 
 // DialOptions returns everything a grpc.ClientConn needs for QSAM.
 func DialOptions(c *handshake.Client) []grpc.DialOption {
-	return []grpc.DialOption{
-		grpc.WithStatsHandler(c.StatsHandler()),
-		grpc.WithChainUnaryInterceptor(UnaryClientInterceptor(c)),
-		grpc.WithChainStreamInterceptor(StreamClientInterceptor(c)),
+	var codec *bodyCodec
+	opts := []grpc.DialOption{grpc.WithStatsHandler(c.StatsHandler())}
+	if m := c.Mode(); m.BodyBinding {
+		codec = newBodyCodec(m.ResponseTags) // response hashes only for response tags
+		opts = append(opts, grpc.WithDefaultCallOptions(grpc.ForceCodecV2(codec)))
 	}
+	return append(opts,
+		grpc.WithChainUnaryInterceptor(unaryClient(c, codec)),
+		grpc.WithChainStreamInterceptor(streamClient(c, codec)))
 }
 
-// UnaryClientInterceptor tags every outgoing unary RPC.
+// unaryClient tags every outgoing unary RPC.
 //
 // If grpc-go has moved the ClientConn to a new TLS connection before the
 // client noticed, the RPC is sent with a sid the new connection does not
@@ -66,40 +95,78 @@ func DialOptions(c *handshake.Client) []grpc.DialOption {
 // that case (UNAUTHENTICATED, and grpc.Peer shows a different local
 // address than the session's connection) the interceptor drops the
 // session, runs a new handshake and retries once.
-func UnaryClientInterceptor(c *handshake.Client) grpc.UnaryClientInterceptor {
+func unaryClient(c *handshake.Client, codec *bodyCodec) grpc.UnaryClientInterceptor {
+	mode := c.Mode()
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn,
 		invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		defer codec.take(reply) // drop any hash the codec recorded for the reply
 		if handshake.IsExempt(method) {
 			return invoker(ctx, method, req, reply, cc, opts...)
+		}
+		var bodyHash []byte
+		if codec != nil {
+			enc, h, err := codec.encode(req)
+			if err != nil {
+				return status.Error(codes.Internal, "qsam: encode request: "+err.Error())
+			}
+			req, bodyHash = enc, h
+		}
+		opts = opts[:len(opts):len(opts)]
+		var trailer metadata.MD
+		if mode.ResponseTags {
+			opts = append(opts, grpc.Trailer(&trailer))
 		}
 		for attempt := 0; ; attempt++ {
 			s, err := session(ctx, c, cc)
 			if err != nil {
 				return err
 			}
+			seq, tag := s.Next(method, bodyHash)
 			var p peer.Peer
-			err = invoker(tagContext(ctx, s, method), method, req, reply, cc,
-				append(opts[:len(opts):len(opts)], grpc.Peer(&p))...)
-			if err == nil || attempt > 0 || status.Code(err) != codes.Unauthenticated || !s.OnOtherConn(p.LocalAddr) {
+			err = invoker(tagContext(ctx, s.SID(), seq, tag), method, req, reply, cc, append(opts, grpc.Peer(&p))...)
+			if err != nil {
+				if attempt == 0 && status.Code(err) == codes.Unauthenticated && s.OnOtherConn(p.LocalAddr) {
+					c.InvalidateIf(s)
+					continue
+				}
 				return err
 			}
-			c.InvalidateIf(s)
+			if mode.ResponseTags {
+				var respHash []byte
+				if codec != nil {
+					h, ok := codec.take(reply)
+					if !ok {
+						return errRespAuth
+					}
+					respHash = h
+				}
+				rt := one(trailer, MDRespTag)
+				if rt == nil || !s.VerifyResponse(seq, method, respHash, rt) {
+					return errRespAuth
+				}
+			}
+			return nil
 		}
 	}
 }
 
-// StreamClientInterceptor tags every outgoing stream once, when it opens.
-func StreamClientInterceptor(c *handshake.Client) grpc.StreamClientInterceptor {
+// streamClient tags every outgoing stream once, when it opens.
+func streamClient(c *handshake.Client, codec *bodyCodec) grpc.StreamClientInterceptor {
 	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string,
 		streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-		if handshake.IsExempt(method) {
-			return streamer(ctx, desc, cc, method, opts...)
+		if !handshake.IsExempt(method) {
+			s, err := session(ctx, c, cc)
+			if err != nil {
+				return nil, err
+			}
+			seq, tag := s.Next(method, nil)
+			ctx = tagContext(ctx, s.SID(), seq, tag)
 		}
-		s, err := session(ctx, c, cc)
-		if err != nil {
-			return nil, err
+		cs, err := streamer(ctx, desc, cc, method, opts...)
+		if err != nil || codec == nil {
+			return cs, err
 		}
-		return streamer(tagContext(ctx, s, method), desc, cc, method, opts...)
+		return &clientStream{ClientStream: cs, codec: codec}, nil
 	}
 }
 
@@ -116,9 +183,7 @@ func session(ctx context.Context, c *handshake.Client, cc *grpc.ClientConn) (*ha
 	return s, nil
 }
 
-func tagContext(ctx context.Context, s *handshake.ClientSession, method string) context.Context {
-	seq, tag := s.Next(method)
-	sid := s.SID()
+func tagContext(ctx context.Context, sid [handshake.SIDSize]byte, seq uint64, tag [handshake.TagSize]byte) context.Context {
 	var seqb [8]byte
 	binary.BigEndian.PutUint64(seqb[:], seq)
 	return metadata.AppendToOutgoingContext(ctx,
@@ -128,45 +193,65 @@ func tagContext(ctx context.Context, s *handshake.ClientSession, method string) 
 	)
 }
 
-// UnaryServerInterceptor checks the tag on every incoming unary RPC.
-func UnaryServerInterceptor(s *handshake.Server) grpc.UnaryServerInterceptor {
+// unaryServer checks the tag on every incoming unary RPC.
+func unaryServer(s *handshake.Server, codec *bodyCodec) grpc.UnaryServerInterceptor {
+	mode := s.Mode()
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		bodyHash, hashed := codec.take(req)
 		if handshake.IsExempt(info.FullMethod) {
 			return handler(ctx, req)
 		}
-		ctx, ok := authenticate(ctx, s, info.FullMethod)
+		if codec != nil && !hashed {
+			return nil, errAuth
+		}
+		caller, ok := authenticate(ctx, s, info.FullMethod, bodyHash)
 		if !ok {
 			return nil, errAuth
 		}
-		return handler(ctx, req)
+		resp, err := handler(context.WithValue(ctx, peerKey{}, caller), req)
+		if err != nil || !mode.ResponseTags {
+			return resp, err
+		}
+		var respHash []byte
+		if codec != nil {
+			enc, h, err := codec.encode(resp)
+			if err != nil {
+				return nil, status.Error(codes.Internal, "qsam: encode response")
+			}
+			resp, respHash = enc, h
+		}
+		rt := caller.ResponseTag(info.FullMethod, respHash)
+		if err := grpc.SetTrailer(ctx, metadata.Pairs(MDRespTag, string(rt[:]))); err != nil {
+			return nil, status.Error(codes.Internal, "qsam: set response tag")
+		}
+		return resp, nil
 	}
 }
 
-// StreamServerInterceptor checks the tag when each incoming stream opens.
-func StreamServerInterceptor(s *handshake.Server) grpc.StreamServerInterceptor {
+// streamServer checks the tag when each incoming stream opens.
+func streamServer(s *handshake.Server, codec *bodyCodec) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		if codec != nil {
+			ss = &serverStream{ServerStream: ss, ctx: ss.Context(), codec: codec}
+		}
 		if handshake.IsExempt(info.FullMethod) {
 			return handler(srv, ss)
 		}
-		ctx, ok := authenticate(ss.Context(), s, info.FullMethod)
+		caller, ok := authenticate(ss.Context(), s, info.FullMethod, nil)
 		if !ok {
 			return errAuth
 		}
-		return handler(srv, &serverStream{ServerStream: ss, ctx: ctx})
+		return handler(srv, &serverStream{ServerStream: ss, ctx: context.WithValue(ss.Context(), peerKey{}, caller)})
 	}
 }
 
-func authenticate(ctx context.Context, s *handshake.Server, method string) (context.Context, bool) {
+func authenticate(ctx context.Context, s *handshake.Server, method string, bodyHash []byte) (*handshake.Caller, bool) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	sid, seq, tag := one(md, MDSID), one(md, MDSeq), one(md, MDTag)
 	if sid == nil || seq == nil || tag == nil {
-		return ctx, false
+		return nil, false
 	}
-	id, ok := s.Authenticate(ctx, method, sid, seq, tag)
-	if !ok {
-		return ctx, false
-	}
-	return context.WithValue(ctx, peerKey{}, id), true
+	return s.Authenticate(ctx, method, sid, seq, tag, bodyHash)
 }
 
 // one returns the single value of key, or nil if it is absent or repeated.
@@ -178,9 +263,30 @@ func one(md metadata.MD, key string) []byte {
 	return []byte(v[0])
 }
 
+// serverStream overrides the context and, with a body codec, drops the
+// hash the codec records for each received message.
 type serverStream struct {
 	grpc.ServerStream
-	ctx context.Context
+	ctx   context.Context
+	codec *bodyCodec
 }
 
 func (s *serverStream) Context() context.Context { return s.ctx }
+
+func (s *serverStream) RecvMsg(m any) error {
+	err := s.ServerStream.RecvMsg(m)
+	s.codec.take(m)
+	return err
+}
+
+// clientStream drops the hash the codec records for each received message.
+type clientStream struct {
+	grpc.ClientStream
+	codec *bodyCodec
+}
+
+func (s *clientStream) RecvMsg(m any) error {
+	err := s.ClientStream.RecvMsg(m)
+	s.codec.take(m)
+	return err
+}

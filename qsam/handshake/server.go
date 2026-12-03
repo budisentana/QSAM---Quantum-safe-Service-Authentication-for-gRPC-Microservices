@@ -42,6 +42,8 @@ type ServerConfig struct {
 	// MaxSessionsPerConn bounds session state per TLS connection; the
 	// oldest session is dropped beyond it. 0 means 8.
 	MaxSessionsPerConn int
+	// Mode must match the clients'.
+	Mode Mode
 }
 
 // Server is the server (B) side of QSAM. Install StatsHandler on the
@@ -55,6 +57,7 @@ type Server struct {
 	now      func() time.Time
 	grace    time.Duration
 	maxPerCn int
+	mode     Mode
 }
 
 // NewServer checks cfg and returns a Server.
@@ -74,6 +77,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		now:      nowFunc(cfg.Now),
 		grace:    cfg.RekeyGrace,
 		maxPerCn: cfg.MaxSessionsPerConn,
+		mode:     cfg.Mode,
 	}
 	if s.grace == 0 {
 		s.grace = DefaultRekeyGrace
@@ -83,6 +87,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	return s, nil
 }
+
+// Mode returns the configured per-RPC mode.
+func (s *Server) Mode() Mode { return s.mode }
 
 // Register registers the Handshake and Credentials services on gs.
 func (s *Server) Register(gs grpc.ServiceRegistrar) {
@@ -247,13 +254,29 @@ func (s *Server) addSession(cs *connState, ss *serverSession, now time.Time) err
 	return nil
 }
 
+// Caller is the result of a successful Authenticate.
+type Caller struct {
+	// ServiceID is the authenticated caller's service_id.
+	ServiceID string
+	s2c       [KeySize]byte
+	sid       [SIDSize]byte
+	seq       uint64
+}
+
+// ResponseTag computes the response tag for the authenticated request
+// (Section 5.2, optional): the request tag's formula with K_s2c.
+func (c *Caller) ResponseTag(method string, bodyHash []byte) [TagSize]byte {
+	return Tag(c.s2c, c.sid, c.seq, method, bodyHash)
+}
+
 // Authenticate checks one RPC (Section 5.3): sid is known on this TLS
-// connection, the tag matches, and seq is fresh. It returns the caller's
-// service_id. sid, seq and tag are the raw metadata values.
-func (s *Server) Authenticate(ctx context.Context, method string, sid, seq, tag []byte) (string, bool) {
+// connection, the tag matches, and seq is fresh. sid, seq and tag are the
+// raw metadata values; bodyHash is H(request_bytes) in body-binding mode
+// and nil otherwise.
+func (s *Server) Authenticate(ctx context.Context, method string, sid, seq, tag, bodyHash []byte) (*Caller, bool) {
 	cs := connFromContext(ctx)
 	if cs == nil || len(sid) != SIDSize || len(seq) != 8 || len(tag) != TagSize {
-		return "", false
+		return nil, false
 	}
 	var id [SIDSize]byte
 	copy(id[:], sid)
@@ -263,26 +286,26 @@ func (s *Server) Authenticate(ctx context.Context, method string, sid, seq, tag 
 	ss := cs.sessions[id]
 	cs.mu.Unlock()
 	if ss == nil {
-		return "", false
+		return nil, false
 	}
 	n := binary.BigEndian.Uint64(seq)
-	want := Tag(ss.c2s, id, n, method)
+	want := Tag(ss.c2s, id, n, method, bodyHash)
 	if !hmac.Equal(want[:], tag) {
-		return "", false
+		return nil, false
 	}
 
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if !ss.retireAt.IsZero() && !now.Before(ss.retireAt) {
-		return "", false
+		return nil, false
 	}
 	// The replay check comes after the tag check, so forged tags cannot
 	// move the window.
 	if !ss.window.Accept(n) {
-		return "", false
+		return nil, false
 	}
 	ss.calls++
-	return ss.peerID, true
+	return &Caller{ServiceID: ss.peerID, s2c: ss.s2c, sid: id, seq: n}, true
 }
 
 type credentialsService struct {

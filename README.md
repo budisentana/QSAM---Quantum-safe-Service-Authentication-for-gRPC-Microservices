@@ -22,8 +22,7 @@ Phase 0: project setup.
   rekeying (Section 6): done.
 - Baselines B0 (ECDSA P-256 mTLS over X25519, ES256 JWT) and B2 (B1's
   channel plus an ML-DSA-65 JWT): done.
-- Not yet: body binding and response tags (optional modes of
-  Section 5.2).
+- Optional modes of Section 5.2 (body binding, response tags): done.
 
 ## Layout
 
@@ -114,6 +113,18 @@ cc, _ := grpc.NewClient(addr, append([]grpc.DialOption{
 
 Handlers read the authenticated caller with `interceptor.PeerServiceID(ctx)`.
 
+The optional modes are set with `handshake.Mode{BodyBinding, ResponseTags}`
+in both `ServerConfig.Mode` and `ClientConfig.Mode`; the two sides must
+match.
+
+- **Body binding:** the request tag also covers `H(request_bytes)`. It
+  hashes the exact bytes on the wire, through a codec wrapper, without
+  encoding any message twice.
+- **Response tags:** the server tags OK unary responses with `K_s2c`
+  (and `H(response_bytes)` under body binding) in the trailer
+  `qsam-rtag-bin`, and the client rejects a response whose tag is
+  missing or wrong.
+
 Implementation choices not fixed by the spec:
 
 - One `handshake.Client` per `grpc.ClientConn`, which is assumed to use
@@ -123,7 +134,13 @@ Implementation choices not fixed by the spec:
   connection. The client then re-handshakes and retries once. It does this
   only when `grpc.Peer` shows the RPC used a different connection, where
   the server cannot have run a handler. Streams are not retried.
-- Streams are tagged once, when they open.
+- Streams are tagged once, when they open, so under body binding their
+  tags cover no body. Response tags apply to OK unary responses only,
+  not to errors or streams.
+- The response tag uses the request tag's formula with `K_s2c` and the
+  request's `seq`, and travels in a new trailer key, `qsam-rtag-bin`.
+- Under body binding, QSAM's client interceptor should be the last in
+  the chain, because it passes on an already encoded request.
 - The server keeps at most 8 sessions per TLS connection.
 - The rekey 5 minutes before a credential's `not_after` happens once per
   session; credential rotation is out of scope (Section 1).

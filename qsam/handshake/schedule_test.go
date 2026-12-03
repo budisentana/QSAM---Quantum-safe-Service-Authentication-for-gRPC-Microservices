@@ -27,6 +27,8 @@ type vector struct {
 	NonceB    string `json:"nonce_b"`
 	RPCMethod string `json:"rpc_method"`
 	RPCSeq    uint64 `json:"rpc_seq"`
+	ReqBody   string `json:"request_bytes"`
+	RespBody  string `json:"response_bytes"`
 
 	TH    string `json:"th"`
 	KConf string `json:"k_conf"`
@@ -35,6 +37,10 @@ type vector struct {
 	SID   string `json:"sid"`
 	ConfB string `json:"conf_b"`
 	Tag   string `json:"tag"`
+	// Optional modes (Section 5.2).
+	TagBody     string `json:"tag_body"`      // K_c2s, with H(request_bytes)
+	RespTag     string `json:"resp_tag"`      // K_s2c
+	RespTagBody string `json:"resp_tag_body"` // K_s2c, with H(response_bytes)
 }
 
 func pattern(seed byte, n int) []byte {
@@ -51,6 +57,8 @@ func computeVector(t *testing.T) vector {
 	ctB, ctA := pattern(6, 1088), pattern(7, 1088)
 	nA, nB := pattern(8, 32), pattern(9, 32)
 	method, seq := "/orders.v1.Orders/Get", uint64(1)
+	reqBody, respBody := []byte("\x0a\x05order"), []byte("\x0a\x02ok\x10\x01")
+	reqHash, respHash := sha256.Sum256(reqBody), sha256.Sum256(respBody)
 
 	th := TranscriptHash(credA, credB, ctB, ctA, nA, nB)
 	k, err := DeriveKeys(x, ssB, ssA, th)
@@ -58,13 +66,18 @@ func computeVector(t *testing.T) vector {
 		t.Fatal(err)
 	}
 	conf := ConfB(k.Conf, th)
-	tag := Tag(k.C2S, k.SID, seq, method)
+	tag := Tag(k.C2S, k.SID, seq, method, nil)
+	tagBody := Tag(k.C2S, k.SID, seq, method, reqHash[:])
+	respTag := Tag(k.S2C, k.SID, seq, method, nil)
+	respTagBody := Tag(k.S2C, k.SID, seq, method, respHash[:])
 	h := hex.EncodeToString
 	return vector{
 		Exporter: h(x), SSB: h(ssB), SSA: h(ssA), CredA: h(credA), CredB: h(credB),
 		CtB: h(ctB), CtA: h(ctA), NonceA: h(nA), NonceB: h(nB), RPCMethod: method, RPCSeq: seq,
+		ReqBody: h(reqBody), RespBody: h(respBody),
 		TH: h(th[:]), KConf: h(k.Conf[:]), KC2S: h(k.C2S[:]), KS2C: h(k.S2C[:]), SID: h(k.SID[:]),
 		ConfB: h(conf[:]), Tag: h(tag[:]),
+		TagBody: h(tagBody[:]), RespTag: h(respTag[:]), RespTagBody: h(respTagBody[:]),
 	}
 }
 
@@ -121,9 +134,11 @@ func TestKeySchedulePropertiesAndBinding(t *testing.T) {
 		}
 	}
 	// The tag covers sid, seq and method.
-	base := Tag(k.C2S, k.SID, 1, "/a/B")
-	if Tag(k.C2S, k.SID, 2, "/a/B") == base || Tag(k.C2S, k.SID, 1, "/a/C") == base ||
-		Tag(k.C2S, [SIDSize]byte{}, 1, "/a/B") == base || Tag(k.S2C, k.SID, 1, "/a/B") == base {
+	base := Tag(k.C2S, k.SID, 1, "/a/B", nil)
+	body := sha256.Sum256([]byte("body"))
+	if Tag(k.C2S, k.SID, 2, "/a/B", nil) == base || Tag(k.C2S, k.SID, 1, "/a/C", nil) == base ||
+		Tag(k.C2S, [SIDSize]byte{}, 1, "/a/B", nil) == base || Tag(k.S2C, k.SID, 1, "/a/B", nil) == base ||
+		Tag(k.C2S, k.SID, 1, "/a/B", body[:]) == base {
 		t.Error("tag does not depend on every input")
 	}
 }

@@ -36,6 +36,16 @@ func (id Identity) check() error {
 	return nil
 }
 
+// Mode selects the optional per-RPC modes of Section 5.2. Both sides must
+// use the same mode; it is configuration, not negotiated.
+type Mode struct {
+	// BodyBinding appends H(request_bytes) to the request tag, and
+	// H(response_bytes) to the response tag when ResponseTags is also set.
+	BodyBinding bool
+	// ResponseTags makes the server tag OK unary responses with K_s2c.
+	ResponseTags bool
+}
+
 // Methods that are exempt from tag checks (Section 7).
 var exempt = map[string]bool{
 	qsampb.Handshake_Establish_FullMethodName: true,

@@ -4,8 +4,9 @@
 Recomputes, from the protocol spec alone:
   - the credential signed bytes (Section 3.2) of the fixed test credential,
     against qsam/credential/testdata/tbs_golden.hex;
-  - th, the key schedule, conf_B (Section 4.2) and the RPC tag (Section 5.2),
-    against qsam/handshake/testdata/key_schedule_v1.json.
+  - th, the key schedule, conf_B (Section 4.2) and the RPC tags (Section 5.2:
+    default, body binding, response tags), against
+    qsam/handshake/testdata/key_schedule_v1.json.
 
 Run from the repository root: python3 scripts/crosscheck_vectors.py
 """
@@ -47,6 +48,11 @@ def check_key_schedule():
     with open("qsam/handshake/testdata/key_schedule_v1.json") as f:
         v = json.load(f)
     b = {k: bytes.fromhex(x) for k, x in v.items() if k not in ("rpc_method", "rpc_seq")}
+
+    def rpc_tag(key, body_hash=b""):
+        return hmac.new(key, b"QSAM-RPC-v1" + sid + struct.pack(">Q", v["rpc_seq"])
+                        + lp(v["rpc_method"].encode()) + body_hash, hashlib.sha256).digest()
+
     th = hashlib.sha256(b"QSAM-TH-v1" + lp(b["cred_a"]) + lp(b["cred_b"])
                         + lp(b["ct_b"]) + lp(b["ct_a"]) + b["nonce_a"] + b["nonce_b"]).digest()
     prk = hkdf_extract(b["exporter"], b["ss_b"] + b["ss_a"])
@@ -55,10 +61,12 @@ def check_key_schedule():
     k_s2c = hkdf_expand(prk, b"qsam s2c" + th, 32)
     sid = hkdf_expand(prk, b"qsam sid" + th, 16)
     conf_b = hmac.new(k_conf, b"B" + th, hashlib.sha256).digest()
-    tag = hmac.new(k_c2s, b"QSAM-RPC-v1" + sid + struct.pack(">Q", v["rpc_seq"])
-                   + lp(v["rpc_method"].encode()), hashlib.sha256).digest()
+    req_hash = hashlib.sha256(b["request_bytes"]).digest()
+    resp_hash = hashlib.sha256(b["response_bytes"]).digest()
     got = {"th": th, "k_conf": k_conf, "k_c2s": k_c2s, "k_s2c": k_s2c,
-           "sid": sid, "conf_b": conf_b, "tag": tag}
+           "sid": sid, "conf_b": conf_b, "tag": rpc_tag(k_c2s),
+           "tag_body": rpc_tag(k_c2s, req_hash), "resp_tag": rpc_tag(k_s2c),
+           "resp_tag_body": rpc_tag(k_s2c, resp_hash)}
     ok = True
     for name, value in got.items():
         if value != b[name]:

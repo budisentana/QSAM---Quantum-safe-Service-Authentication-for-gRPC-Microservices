@@ -40,6 +40,8 @@ type ClientConfig struct {
 	Registry registry.Registry
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Mode must match the server's.
+	Mode Mode
 	// Rekey thresholds; zero values mean the defaults (2^20 calls, 1 h,
 	// 5 min before either credential's not_after).
 	MaxCalls     uint64
@@ -85,15 +87,23 @@ func (s *ClientSession) OnOtherConn(local net.Addr) bool {
 	return s.localAddr != "" && local != nil && local.String() != s.localAddr
 }
 
-// Tag computes the tag for seq and method without using the counter.
-func (s *ClientSession) Tag(seq uint64, method string) [TagSize]byte {
-	return Tag(s.c2s, s.sid, seq, method)
+// Tag computes the request tag for seq and method without using the
+// counter. bodyHash is nil unless body binding is on.
+func (s *ClientSession) Tag(seq uint64, method string, bodyHash []byte) [TagSize]byte {
+	return Tag(s.c2s, s.sid, seq, method, bodyHash)
 }
 
-// Next allocates the next sequence number and computes its tag for method.
-func (s *ClientSession) Next(method string) (seq uint64, tag [TagSize]byte) {
+// Next allocates the next sequence number and computes its request tag.
+func (s *ClientSession) Next(method string, bodyHash []byte) (seq uint64, tag [TagSize]byte) {
 	seq = s.seq.Add(1)
-	return seq, Tag(s.c2s, s.sid, seq, method)
+	return seq, Tag(s.c2s, s.sid, seq, method, bodyHash)
+}
+
+// VerifyResponse checks a response tag made with K_s2c for the request
+// with sequence number seq.
+func (s *ClientSession) VerifyResponse(seq uint64, method string, bodyHash, tag []byte) bool {
+	want := Tag(s.s2c, s.sid, seq, method, bodyHash)
+	return hmac.Equal(want[:], tag)
 }
 
 // NewClient checks cfg and returns a Client.
@@ -124,6 +134,9 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		now:     nowFunc(cfg.Now),
 	}, nil
 }
+
+// Mode returns the configured per-RPC mode.
+func (c *Client) Mode() Mode { return c.cfg.Mode }
 
 // Handshakes reports how many handshakes completed; Fetches how many
 // times B's credential was fetched with Credentials/Get.
