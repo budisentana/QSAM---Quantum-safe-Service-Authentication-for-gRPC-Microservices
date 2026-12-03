@@ -12,9 +12,13 @@ The protocol is specified in [`docs/protocol.md`](docs/protocol.md)
 
 ## Status
 
-Phase 0: project setup. The credential format (spec Section 3) and a
-simple ML-DSA-65 issuer are implemented and tested. The handshake,
-interceptors, registry and baselines are placeholders.
+Phase 0: project setup.
+
+- Credential format (spec Section 3) and an ML-DSA-65 issuer: done.
+- Baselines B1 and B2 channel (TLS 1.3, X25519MLKEM768, ML-DSA-65 mutual
+  TLS): done, with a test that proves it from the wire (below).
+- B0, the B2 bearer token, the handshake, interceptors and registry: in
+  progress.
 
 ## Layout
 
@@ -25,6 +29,8 @@ interceptors, registry and baselines are placeholders.
 | `qsam/interceptor` | Per-RPC tags (Section 5), not yet implemented |
 | `qsam/registry` | Credential lookup interface |
 | `baselines/` | B0, B1, B2 comparison configurations (Section 10) |
+| `internal/pqpki` | ML-DSA-65 X.509 PKI and TLS 1.3 configurations |
+| `internal/tlswire` | Test-only TLS 1.3 handshake inspector |
 | `experiments/` | Benchmark drivers |
 | `formal/` | Formal models |
 | `analysis/` | Result processing |
@@ -72,3 +78,26 @@ on purpose, regenerate the file with:
 ```sh
 go test ./qsam/credential -run TestTBSGolden -update
 ```
+
+## Evidence that B1/B2 use post-quantum mutual TLS
+
+`crypto/tls` reports the negotiated key exchange group
+(`ConnectionState.CurveID`) but not the negotiated signature scheme. So
+`TestB1IsPostQuantumMutualTLS` checks both the API view on each side and
+the handshake as sent on the wire: it records the client's TCP stream,
+decrypts the handshake flight with the client's TLS key log (as Wireshark
+does), and reads each CertificateVerify message.
+
+```sh
+go test -v -run TestB1IsPostQuantumMutualTLS ./baselines/b1
+```
+
+It checks that the ServerHello key share is X25519MLKEM768 (1,120 bytes),
+that both CertificateVerify messages use SignatureScheme ML-DSA-65
+(0x0905) with 3,309-byte signatures, and that both certificate chains are
+ML-DSA-65. `TestAnalyzeClassicalControl` in `internal/tlswire` runs the
+same inspector on a classical ECDSA/X25519 handshake as a control.
+
+Go 1.27 leaves ML-DSA out of the TLS `signature_algorithms_cert`
+extension (go.dev/issue/82536). The certificate chains are still
+ML-DSA-65 signed and verified by `crypto/x509`.
