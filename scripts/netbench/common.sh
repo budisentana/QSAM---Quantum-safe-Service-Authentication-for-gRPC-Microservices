@@ -57,8 +57,12 @@ as_user() {
 SERVER_PID=
 
 # start_server LOG: start the server in its namespace; stops on exit.
+# LOG must not be in a sticky world-writable directory such as /tmp:
+# there fs.protected_regular stops root from opening a file another user
+# owns. The file is created as the invoking user first, so it stays theirs.
 start_server() {
 	local log=$1
+	as_user touch "$log"
 	in_ns "$NS_SRV" "$SERVER_CPUS" "$BIN" -role server -fixture "$FIXTURE" -listen "$IP_SRV" >"$log" 2>&1 &
 	SERVER_PID=$!
 	trap stop_server EXIT

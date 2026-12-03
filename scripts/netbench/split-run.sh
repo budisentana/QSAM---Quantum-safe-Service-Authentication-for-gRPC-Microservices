@@ -16,7 +16,7 @@ need_build
 cd "$REPO"
 
 netem_clear
-log=$(as_user mktemp -t qsam-server.XXXXXX.log)
+log=$REPO/build/server-$(date -u +%Y%m%dT%H%M%SZ).log
 start_server "$log"
 run_client -label "split, no netem" "$@"
 stop_server
