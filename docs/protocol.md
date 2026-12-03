@@ -271,7 +271,7 @@ checks.
 
 | Parameter | Default | Varied in |
 | --- | --- | --- |
-| KEM | ML-KEM-768 | QSAM1, QSAM2 (512 / 768 / 1024) |
+| KEM | ML-KEM-768 | QSAM1, QSAM2 (768 / 1024) |
 | Issuer signature | ML-DSA-65 | QSAM5 |
 | Tag length | 32 B | fixed |
 | Replay window | 1,024 | fixed |
