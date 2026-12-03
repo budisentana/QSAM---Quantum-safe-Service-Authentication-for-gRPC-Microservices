@@ -57,8 +57,11 @@ type Server struct {
 	gs   *grpc.Server
 }
 
-// Start starts a server for sys on loopback.
-func Start(sys System) (*Server, error) {
+// Start starts a server for sys on a free loopback port.
+func Start(sys System) (*Server, error) { return StartOn(sys, "127.0.0.1:0") }
+
+// StartOn starts a server for sys listening on addr.
+func StartOn(sys System, addr string) (*Server, error) {
 	opts, register, err := sys.ServerOptions()
 	if err != nil {
 		return nil, err
@@ -66,7 +69,7 @@ func Start(sys System) (*Server, error) {
 	gs := grpc.NewServer(opts...)
 	register(gs)
 	testpb.RegisterTestServiceServer(gs, testServer{})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -101,14 +104,53 @@ type SetupSample struct {
 	BytesRecv int64 // server to client
 }
 
-// Setup measures n connection setups after warmup unmeasured ones. It
-// returns the samples and the process CPU time per setup (client and
-// server together).
-func Setup(sys System, srv *Server, n, warmup int) ([]SetupSample, time.Duration, error) {
+// CPU is CPU time per operation: this process, and the server process
+// when it is separate (Server is zero when serverCPU is nil, in which case
+// Process covers client and server together).
+type CPU struct {
+	Process time.Duration
+	Server  time.Duration
+}
+
+// cpuWindow measures CPU over a phase of n operations.
+type cpuWindow struct {
+	proc0, srv0 time.Duration
+	serverCPU   CPUFunc
+}
+
+func startCPU(serverCPU CPUFunc) (*cpuWindow, error) {
+	w := &cpuWindow{serverCPU: serverCPU}
+	if serverCPU != nil {
+		v, err := serverCPU()
+		if err != nil {
+			return nil, err
+		}
+		w.srv0 = v
+	}
+	w.proc0 = cpuTime()
+	return w, nil
+}
+
+func (w *cpuWindow) per(n int64) (CPU, error) {
+	n = max(n, 1)
+	c := CPU{Process: (cpuTime() - w.proc0) / time.Duration(n)}
+	if w.serverCPU != nil {
+		v, err := w.serverCPU()
+		if err != nil {
+			return CPU{}, err
+		}
+		c.Server = (v - w.srv0) / time.Duration(n)
+	}
+	return c, nil
+}
+
+// Setup measures n connection setups to addr after warmup unmeasured ones.
+// It returns the samples and the CPU time per setup.
+func Setup(sys System, addr string, n, warmup int, serverCPU CPUFunc) ([]SetupSample, CPU, error) {
 	ctx := context.Background()
 	one := func() (SetupSample, error) {
 		var c counter
-		cc, client, err := dial(sys, srv.Addr, &c)
+		cc, client, err := dial(sys, addr, &c)
 		if err != nil {
 			return SetupSample{}, err
 		}
@@ -122,19 +164,23 @@ func Setup(sys System, srv *Server, n, warmup int) ([]SetupSample, time.Duration
 	}
 	for i := 0; i < warmup; i++ {
 		if _, err := one(); err != nil {
-			return nil, 0, fmt.Errorf("%s warmup: %w", sys.Name, err)
+			return nil, CPU{}, fmt.Errorf("%s warmup: %w", sys.Name, err)
 		}
 	}
 	out := make([]SetupSample, 0, n)
-	cpu0 := cpuTime()
+	w, err := startCPU(serverCPU)
+	if err != nil {
+		return nil, CPU{}, err
+	}
 	for i := 0; i < n; i++ {
 		s, err := one()
 		if err != nil {
-			return nil, 0, fmt.Errorf("%s setup %d: %w", sys.Name, i, err)
+			return nil, CPU{}, fmt.Errorf("%s setup %d: %w", sys.Name, i, err)
 		}
 		out = append(out, s)
 	}
-	return out, (cpuTime() - cpu0) / time.Duration(n), nil
+	cpu, err := w.per(int64(n))
+	return out, cpu, err
 }
 
 // RPCResult is the per-RPC measurement on one established connection.
@@ -143,17 +189,17 @@ type RPCResult struct {
 	BytesSent    float64 // per call, client to server
 	BytesRecv    float64 // per call, server to client
 	Concurrency  int
-	Throughput   float64       // calls per second at Concurrency
-	CPUPerCall   time.Duration // process CPU per call in the throughput phase
-	ThroughputOK int64         // calls completed in the throughput phase
+	Throughput   float64 // calls per second at Concurrency
+	CPUPerCall   CPU     // CPU per call in the throughput phase
+	ThroughputOK int64   // calls completed in the throughput phase
 }
 
 // RPC measures per-RPC cost on one connection: warmup calls, then m
 // sequential calls (latency and bytes), then conc workers for dur
 // (throughput and CPU per call).
-func RPC(sys System, srv *Server, payload, warmup, m, conc int, dur time.Duration) (*RPCResult, error) {
+func RPC(sys System, addr string, payload, warmup, m, conc int, dur time.Duration, serverCPU CPUFunc) (*RPCResult, error) {
 	var c counter
-	cc, client, err := dial(sys, srv.Addr, &c)
+	cc, client, err := dial(sys, addr, &c)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +228,11 @@ func RPC(sys System, srv *Server, payload, warmup, m, conc int, dur time.Duratio
 	var firstErr atomic.Value
 	stop := time.Now().Add(dur)
 	var wg sync.WaitGroup
-	cpu0, t0 := cpuTime(), time.Now()
+	cw, err := startCPU(serverCPU)
+	if err != nil {
+		return nil, err
+	}
+	t0 := time.Now()
 	for w := 0; w < conc; w++ {
 		wg.Add(1)
 		go func() {
@@ -203,7 +253,9 @@ func RPC(sys System, srv *Server, payload, warmup, m, conc int, dur time.Duratio
 	}
 	r.ThroughputOK = done.Load()
 	r.Throughput = float64(r.ThroughputOK) / elapsed.Seconds()
-	r.CPUPerCall = (cpuTime() - cpu0) / time.Duration(max(r.ThroughputOK, 1))
+	if r.CPUPerCall, err = cw.per(r.ThroughputOK); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 

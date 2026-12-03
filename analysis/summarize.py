@@ -30,7 +30,7 @@ def pct(xs, p):
 
 
 def order(names):
-    pref = ["B0", "B1", "B2", "QSAM", "QSAM-fetch", "QSAM-body", "QSAM-resp",
+    pref = ["B0", "B1", "B2", "QSAM", "QSAM-fetch", "QSAM-nocache", "QSAM-body", "QSAM-resp",
             "QSAM-body-resp", "QSAM-rekey1000", "QSAM-rekey100"]
     return sorted(names, key=lambda n: (pref.index(n) if n in pref else len(pref), n))
 
@@ -45,9 +45,20 @@ def env_section(run):
         e = json.load(f)
     lines = ["## Environment", ""]
     for k in ["started_utc", "git_commit", "git_dirty", "go_version", "cpu_model", "num_cpu",
-              "gomaxprocs", "cpu_governor", "intel_no_turbo", "kernel", "loadavg_at_start", "setup", "args"]:
-        lines.append(f"- {k}: `{e.get(k)}`")
+              "gomaxprocs", "cpus_allowed", "cpu_governor", "intel_no_turbo", "kernel", "loadavg_at_start",
+              "setup", "label", "args"]:
+        if k in e:
+            lines.append(f"- {k}: `{e.get(k)}`")
+    srv = e.get("server_env")
+    if srv:
+        lines.append(f"- server: cpus_allowed `{srv.get('cpus_allowed')}`, gomaxprocs `{srv.get('gomaxprocs')}`, "
+                     f"net namespace `{srv.get('net_namespace')}` (client `{e.get('net_namespace')}`)")
     return lines, e
+
+
+def split(rows, col):
+    """True when the run has a separate server process (column filled)."""
+    return any(r.get(col) for r in rows)
 
 
 def setup_section(run):
@@ -58,19 +69,25 @@ def setup_section(run):
         lat[r["system"]].append(int(r["nanos"]))
         sent[r["system"]].append(int(r["bytes_sent"]))
         recv[r["system"]].append(int(r["bytes_recv"]))
-    cpus = defaultdict(list)
+    sp = split(cpu, "server_cpu_ns_per_setup")
+    cpus, scpus = defaultdict(list), defaultdict(list)
     for r in cpu:
         cpus[r["system"]].append(int(r["cpu_ns_per_setup"]))
+        if sp:
+            scpus[r["system"]].append(int(r["server_cpu_ns_per_setup"]))
+    cpu_cols = "client CPU ms | server CPU ms" if sp else "CPU ms/setup"
     out = ["## Connection setup (new TLS connection to first successful RPC)", "",
-           "| System | n | p50 ms | p90 ms | p99 ms | bytes C→S | bytes S→C | CPU ms/setup |",
-           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+           f"| System | n | p50 ms | p90 ms | p99 ms | bytes C→S | bytes S→C | {cpu_cols} |",
+           "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" + (" ---: |" if sp else "")]
     for s in order(lat):
         x = lat[s]
+        c = f"{statistics.median(cpus[s]) / 1e6:.2f}"
+        if sp:
+            c += f" | {statistics.median(scpus[s]) / 1e6:.2f}"
         out.append(f"| {s} | {len(x)} | {pct(x, 50) / 1e6:.2f} | {pct(x, 90) / 1e6:.2f} | {pct(x, 99) / 1e6:.2f} "
-                   f"| {statistics.median(sent[s]):.0f} | {statistics.median(recv[s]):.0f} "
-                   f"| {statistics.median(cpus[s]) / 1e6:.2f} |")
-    out += ["", "CPU is process CPU (client and server together) per setup; bytes are raw TCP "
-            "(TLS records, HTTP/2 framing), medians."]
+                   f"| {statistics.median(sent[s]):.0f} | {statistics.median(recv[s]):.0f} | {c} |")
+    who = ("client and server processes separately" if sp else "the whole process (client and server together)")
+    out += ["", f"CPU per setup: {who}. Bytes are raw TCP (TLS records, HTTP/2 framing), medians."]
     return out
 
 
@@ -79,6 +96,7 @@ def rpc_section(run):
     by = defaultdict(list)  # (payload, system) -> rows (one per rep)
     for r in rows:
         by[(int(r["payload"]), r["system"])].append(r)
+    sp = split(rows, "server_cpu_ns_per_call")
     out = ["## Per-RPC cost on an established connection", ""]
     for payload in sorted({p for p, _ in by}):
         systems = order([s for p, s in by if p == payload])
@@ -90,8 +108,8 @@ def rpc_section(run):
                                           "bytes_recv_per_call"]} if "B1" in systems else None
         out += [f"### Payload {payload} B (request and response)", "",
                 "| System | p50 µs | p99 µs | Δp50 vs B1 µs | B/call | ΔB/call vs B1 | calls/s (range) "
-                "| CPU µs/call | ΔCPU vs B1 µs |",
-                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+                "| CPU µs/call | ΔCPU vs B1 µs |" + (" server CPU µs/call |" if sp else ""),
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" + (" ---: |" if sp else "")]
         for s in systems:
             p50, p99 = med(s, "p50_ns") / 1e3, med(s, "p99_ns") / 1e3
             bpc = med(s, "bytes_sent_per_call") + med(s, "bytes_recv_per_call")
@@ -105,12 +123,15 @@ def rpc_section(run):
             else:
                 d50 = db = dc = ""
             out.append(f"| {s} | {p50:.1f} | {p99:.1f} | {d50} | {bpc:.0f} | {db} "
-                       f"| {statistics.median(tps):,.0f} ({min(tps):,.0f}–{max(tps):,.0f}) | {cpu:.1f} | {dc} |")
+                       f"| {statistics.median(tps):,.0f} ({min(tps):,.0f}–{max(tps):,.0f}) | {cpu:.1f} | {dc} |"
+                       + (f" {med(s, 'server_cpu_ns_per_call') / 1e3:.1f} |" if sp else ""))
         out.append("")
     reps = max(len(v) for v in by.values())
+    who = ("CPU µs/call and its Δ are the client process; server CPU is the server process"
+           if sp else "CPU is the whole process (client and server)")
+    conc = "/".join(sorted({r["conc"] for r in rows}))
     out.append(f"p50/p99: sequential calls on one connection; medians of the {reps} repetitions' "
-               "values. Throughput and CPU per call: 32 concurrent workers; CPU is the whole "
-               "process (client and server).")
+               f"values. Throughput and CPU per call: {conc} concurrent workers; {who}.")
     return out
 
 

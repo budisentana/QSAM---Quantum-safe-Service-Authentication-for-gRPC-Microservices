@@ -59,12 +59,12 @@ func TestStatsHandlerOverhead(t *testing.T) {
 	cpu := map[string][]float64{}
 	for round := 0; round < 5; round++ {
 		for _, s := range systems {
-			r, err := RPC(s, servers[s.Name], 0, 2000, 20000, 32, 2*time.Second)
+			r, err := RPC(s, servers[s.Name].Addr, 0, 2000, 20000, 32, 2*time.Second, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			p50[s.Name] = append(p50[s.Name], float64(Percentile(r.Latencies, 50))/1e3)
-			cpu[s.Name] = append(cpu[s.Name], float64(r.CPUPerCall.Nanoseconds())/1e3)
+			cpu[s.Name] = append(cpu[s.Name], float64(r.CPUPerCall.Process.Nanoseconds())/1e3)
 		}
 	}
 	for _, s := range systems {

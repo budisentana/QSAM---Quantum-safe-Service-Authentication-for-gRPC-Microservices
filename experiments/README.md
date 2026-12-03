@@ -30,6 +30,52 @@ kernel, load, git commit, flags), `setup.csv`, `setup_cpu.csv`,
 `micro/` benchmarks the primitives and QSAM's per-handshake and per-RPC
 cryptographic work.
 
+## Split setup: separate processes, namespaces, pinned cores
+
+`scripts/netbench/` runs the server and the client as separate
+processes in two network namespaces (`qsam-srv` 10.77.0.1, `qsam-cli`
+10.77.0.2) joined by a veth pair. Each process is pinned with `taskset`
+to its own physical core (defaults: server CPUs 2,3; client CPUs 4,5;
+cores 0 and 3 left to the OS; override with `SERVER_CPUS` and
+`CLIENT_CPUS`). Segmentation offloads are off on the veth pair, so netem
+acts on real 1500-byte packets. Only `ip netns exec`, `ip` and `tc` need
+root; both benchmark processes drop back to the invoking user.
+
+The client reads the server's CPU time through a small HTTP control
+endpoint, so the CSVs then have separate client and server CPU columns
+(`server_cpu_ns_per_setup`, `server_cpu_ns_per_call`). Both processes
+load the same fixture file (`-gen-fixture`), which holds test private
+keys and is kept out of git under `build/`.
+
+```sh
+scripts/netbench/build.sh                     # no sudo: binary + fixture in build/
+sudo scripts/netbench/netns.sh up             # namespaces and veth pair
+sudo scripts/netbench/split-run.sh -out data  # full run, no netem
+sudo scripts/netbench/qsam4.sh                # QSAM4 sweep (2.5 to 3 h)
+sudo scripts/netbench/netns.sh down
+```
+
+With the server pinned to 2 hardware threads (GOMAXPROCS 2),
+throughput is not comparable with the single-process runs, which use all
+8.
+
+## QSAM4: network conditions
+
+`scripts/netbench/qsam4.sh` repeats a reduced run (B0, B1, B2, QSAM,
+QSAM-fetch; payloads 0 and 16 KiB; 30 setups, 200 sequential calls and
+5 s of throughput per system) for every combination of:
+
+| Parameter | Values |
+| --- | --- |
+| delay (each direction; RTT is twice this) | 1, 10, 50, 100 ms |
+| bandwidth (each direction) | 1, 10, 100 Mbit/s |
+| loss (each direction) | 0, 1 % |
+
+That's 24 conditions, with one server process for the whole sweep.
+Results go to `data/qsam4-<ts>/rep<k>/d<D>ms_r<R>mbit_l<L>pct/<run-id>/`,
+with `netem.txt` (qdiscs and a ping) per condition;
+`python3 analysis/qsam4.py data/qsam4-<ts>` makes the tables.
+
 ## Systems
 
 | Name | What |
@@ -47,4 +93,5 @@ cryptographic work.
   the credential format is ML-KEM-768 only; Go's standard library has
   no ML-KEM-512.
 - Issuer signature variants (QSAM5).
-- Client and server on separate processes or hosts.
+- Client and server on separate hosts (separate processes and namespaces
+  on one host: see above).

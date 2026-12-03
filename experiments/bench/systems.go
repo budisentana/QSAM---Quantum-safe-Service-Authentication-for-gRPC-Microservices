@@ -49,11 +49,15 @@ type Fixture struct {
 	issuer *credential.CA
 }
 
+// fixtureValidity is how long fixture certificates and credentials stay
+// valid, so one fixture file can serve a series of runs.
+const fixtureValidity = 30 * 24 * time.Hour
+
 // NewFixture creates the fixture.
 func NewFixture() (*Fixture, error) {
 	f := &Fixture{}
 	var err error
-	valid := 24 * time.Hour
+	valid := fixtureValidity
 	if f.pqCA, err = pqpki.NewCA("bench-pq-ca", valid); err != nil {
 		return nil, err
 	}
@@ -92,18 +96,23 @@ func NewFixture() (*Fixture, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := f.setTokens(esIss, esVer, mlIss, mlVer); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (f *Fixture) setTokens(esIss *bearer.Issuer, esVer bearer.Verifier, mlIss *bearer.Issuer, mlVer bearer.Verifier) error {
 	f.esVal = &bearer.Validator{Issuer: tokenIss, Audience: serverID, Verifier: esVer}
 	f.mlVal = &bearer.Validator{Issuer: tokenIss, Audience: serverID, Verifier: mlVer}
 	f.esSrc = &bearer.CachedSource{Issuer: esIss, Subject: clientID, Audience: serverID, RefreshBefore: time.Minute}
 	f.mlSrc = &bearer.CachedSource{Issuer: mlIss, Subject: clientID, Audience: serverID, RefreshBefore: time.Minute}
 	// Mint the tokens now, so no measurement includes minting.
 	if _, err := f.esSrc.Token(); err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := f.mlSrc.Token(); err != nil {
-		return nil, err
-	}
-	return f, nil
+	_, err := f.mlSrc.Token()
+	return err
 }
 
 func (f *Fixture) identity(id string) (handshake.Identity, error) {
@@ -112,7 +121,7 @@ func (f *Fixture) identity(id string) (handshake.Identity, error) {
 		return handshake.Identity{}, err
 	}
 	now := time.Now()
-	cred, err := f.issuer.Issue(id, dk.EncapsulationKey().Bytes(), now.Add(-time.Hour), now.Add(24*time.Hour))
+	cred, err := f.issuer.Issue(id, dk.EncapsulationKey().Bytes(), now.Add(-time.Hour), now.Add(fixtureValidity))
 	if err != nil {
 		return handshake.Identity{}, err
 	}

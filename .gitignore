@@ -24,3 +24,9 @@ go.work.sum
 
 # Local environment
 .env
+
+# netbench build output (binary and fixture with test private keys)
+/build/
+
+# Python
+__pycache__/
