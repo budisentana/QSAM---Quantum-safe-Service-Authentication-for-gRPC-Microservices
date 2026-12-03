@@ -23,6 +23,8 @@ Phase 0: project setup.
 - Baselines B0 (ECDSA P-256 mTLS over X25519, ES256 JWT) and B2 (B1's
   channel plus an ML-DSA-65 JWT): done.
 - Optional modes of Section 5.2 (body binding, response tags): done.
+- First measurement run (single host, loopback):
+  `data/20261203T020500Z/summary.md`. See `experiments/README.md`.
 
 ## Layout
 

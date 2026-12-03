@@ -1,0 +1,122 @@
+2026/12/03 10:05:00 run 20261203T020500Z: 10 systems, results in data/20261203T020500Z
+2026/12/03 10:05:01 setup B0              rep 1: p50    1.918 ms  p99    2.575 ms  bytes 1312/1101  cpu   3.713 ms
+2026/12/03 10:05:02 setup B1              rep 1: p50    4.774 ms  p99    8.531 ms  bytes 10699/10553  cpu   7.484 ms
+2026/12/03 10:05:04 setup B2              rep 1: p50    5.421 ms  p99    9.482 ms  bytes 14323/10553  cpu   8.499 ms
+2026/12/03 10:05:06 setup QSAM            rep 1: p50    4.663 ms  p99    7.332 ms  bytes 7717/11732  cpu   7.915 ms
+2026/12/03 10:05:08 setup QSAM-fetch      rep 1: p50    4.756 ms  p99    8.840 ms  bytes 7873/16468  cpu   8.228 ms
+2026/12/03 10:05:09 setup QSAM-body       rep 1: p50    4.556 ms  p99    7.519 ms  bytes 7738/11759  cpu   7.904 ms
+2026/12/03 10:05:11 setup QSAM-resp       rep 1: p50    4.648 ms  p99    8.364 ms  bytes 7754/11803  cpu   8.020 ms
+2026/12/03 10:05:13 setup QSAM-body-resp  rep 1: p50    4.577 ms  p99    7.823 ms  bytes 7813/11806  cpu   7.929 ms
+2026/12/03 10:05:14 setup QSAM-rekey1000  rep 1: p50    4.544 ms  p99    7.506 ms  bytes 7756/11754  cpu   7.890 ms
+2026/12/03 10:05:16 setup QSAM-rekey100   rep 1: p50    4.636 ms  p99    8.045 ms  bytes 7716/11732  cpu   7.962 ms
+2026/12/03 10:05:17 setup B0              rep 2: p50    1.962 ms  p99    2.630 ms  bytes 1313/1103  cpu   4.026 ms
+2026/12/03 10:05:19 setup B1              rep 2: p50    5.047 ms  p99    8.601 ms  bytes 10647/10553  cpu   7.771 ms
+2026/12/03 10:05:21 setup B2              rep 2: p50    5.542 ms  p99   10.178 ms  bytes 14323/10553  cpu   8.671 ms
+2026/12/03 10:05:22 setup QSAM            rep 2: p50    4.528 ms  p99    8.349 ms  bytes 7755/11754  cpu   7.863 ms
+2026/12/03 10:05:24 setup QSAM-fetch      rep 2: p50    4.767 ms  p99    8.227 ms  bytes 7896/16468  cpu   8.186 ms
+2026/12/03 10:05:26 setup QSAM-body       rep 2: p50    4.658 ms  p99    7.704 ms  bytes 7739/11759  cpu   7.968 ms
+2026/12/03 10:05:27 setup QSAM-resp       rep 2: p50    4.644 ms  p99    8.000 ms  bytes 7754/11801  cpu   8.027 ms
+2026/12/03 10:05:29 setup QSAM-body-resp  rep 2: p50    4.602 ms  p99    7.563 ms  bytes 7813/11829  cpu   7.910 ms
+2026/12/03 10:05:31 setup QSAM-rekey1000  rep 2: p50    4.643 ms  p99    8.095 ms  bytes 7755/11754  cpu   7.973 ms
+2026/12/03 10:05:32 setup QSAM-rekey100   rep 2: p50    4.713 ms  p99    7.646 ms  bytes 7807/11754  cpu   7.979 ms
+2026/12/03 10:05:33 setup B0              rep 3: p50    1.920 ms  p99    2.526 ms  bytes 1366/1103  cpu   3.894 ms
+2026/12/03 10:05:35 setup B1              rep 3: p50    4.798 ms  p99    8.671 ms  bytes 10647/10553  cpu   7.632 ms
+2026/12/03 10:05:37 setup B2              rep 3: p50    5.488 ms  p99   10.227 ms  bytes 14323/10553  cpu   8.688 ms
+2026/12/03 10:05:39 setup QSAM            rep 3: p50    4.591 ms  p99    8.171 ms  bytes 7755/11754  cpu   7.921 ms
+2026/12/03 10:05:40 setup QSAM-fetch      rep 3: p50    4.727 ms  p99    8.321 ms  bytes 7946/16468  cpu   8.143 ms
+2026/12/03 10:05:42 setup QSAM-body       rep 3: p50    4.571 ms  p99    7.952 ms  bytes 7760/11759  cpu   7.900 ms
+2026/12/03 10:05:44 setup QSAM-resp       rep 3: p50    4.610 ms  p99    9.370 ms  bytes 7754/11803  cpu   7.989 ms
+2026/12/03 10:05:45 setup QSAM-body-resp  rep 3: p50    4.651 ms  p99    7.639 ms  bytes 7761/11807  cpu   7.988 ms
+2026/12/03 10:05:47 setup QSAM-rekey1000  rep 3: p50    4.562 ms  p99    8.907 ms  bytes 7733/11754  cpu   7.934 ms
+2026/12/03 10:05:49 setup QSAM-rekey100   rep 3: p50    4.529 ms  p99    7.616 ms  bytes 7754/11754  cpu   7.798 ms
+2026/12/03 10:05:55 rpc B0                   0 B rep 1: p50   236.1 us  p99   538.1 us      296 B/call     22041 calls/s  cpu  332.8 us/call
+2026/12/03 10:06:01 rpc B1                   0 B rep 1: p50    74.3 us  p99   221.8 us      243 B/call     60557 calls/s  cpu   86.8 us/call
+2026/12/03 10:06:09 rpc B2                   0 B rep 1: p50   492.7 us  p99   903.4 us     3972 B/call     10620 calls/s  cpu  738.2 us/call
+2026/12/03 10:06:14 rpc QSAM                 0 B rep 1: p50    96.1 us  p99   329.5 us      312 B/call     50408 calls/s  cpu  113.4 us/call
+2026/12/03 10:06:20 rpc QSAM-fetch           0 B rep 1: p50    94.4 us  p99   317.4 us      309 B/call     50187 calls/s  cpu  113.7 us/call
+2026/12/03 10:06:25 rpc QSAM-body            0 B rep 1: p50    98.8 us  p99   331.3 us      316 B/call     49487 calls/s  cpu  117.1 us/call
+2026/12/03 10:06:31 rpc QSAM-resp            0 B rep 1: p50   105.1 us  p99   371.7 us      364 B/call     43211 calls/s  cpu  138.6 us/call
+2026/12/03 10:06:37 rpc QSAM-body-resp       0 B rep 1: p50   108.5 us  p99   378.9 us      366 B/call     42310 calls/s  cpu  142.5 us/call
+2026/12/03 10:06:43 rpc QSAM-rekey1000       0 B rep 1: p50    95.4 us  p99   342.7 us      316 B/call     46706 calls/s  cpu  115.4 us/call
+2026/12/03 10:06:48 rpc QSAM-rekey100        0 B rep 1: p50    96.3 us  p99   607.3 us      385 B/call     29136 calls/s  cpu  133.1 us/call
+2026/12/03 10:06:55 rpc B0                1024 B rep 1: p50   232.0 us  p99   396.6 us     2355 B/call     23349 calls/s  cpu  321.6 us/call
+2026/12/03 10:07:00 rpc B1                1024 B rep 1: p50    74.2 us  p99   272.3 us     2292 B/call     55608 calls/s  cpu  103.0 us/call
+2026/12/03 10:07:08 rpc B2                1024 B rep 1: p50   496.7 us  p99   914.5 us     6030 B/call     10431 calls/s  cpu  752.3 us/call
+2026/12/03 10:07:14 rpc QSAM              1024 B rep 1: p50   101.0 us  p99   352.6 us     2376 B/call     45239 calls/s  cpu  130.4 us/call
+2026/12/03 10:07:20 rpc QSAM-fetch        1024 B rep 1: p50   101.3 us  p99   362.7 us     2377 B/call     45624 calls/s  cpu  129.4 us/call
+2026/12/03 10:07:25 rpc QSAM-body         1024 B rep 1: p50   105.2 us  p99   363.4 us     2386 B/call     42948 calls/s  cpu  140.8 us/call
+2026/12/03 10:07:31 rpc QSAM-resp         1024 B rep 1: p50   109.1 us  p99   399.4 us     2422 B/call     39795 calls/s  cpu  153.7 us/call
+2026/12/03 10:07:37 rpc QSAM-body-resp    1024 B rep 1: p50   115.4 us  p99   427.1 us     2424 B/call     36437 calls/s  cpu  171.8 us/call
+2026/12/03 10:07:42 rpc QSAM-rekey1000    1024 B rep 1: p50   101.4 us  p99   369.8 us     2385 B/call     42970 calls/s  cpu  132.1 us/call
+2026/12/03 10:07:48 rpc QSAM-rekey100     1024 B rep 1: p50   100.6 us  p99   615.4 us     2447 B/call     28217 calls/s  cpu  153.0 us/call
+2026/12/03 10:07:55 rpc B0               16384 B rep 1: p50   304.3 us  p99   726.1 us    33148 B/call     16055 calls/s  cpu  465.6 us/call
+2026/12/03 10:08:01 rpc B1               16384 B rep 1: p50   162.4 us  p99   465.4 us    33159 B/call     26257 calls/s  cpu  237.9 us/call
+2026/12/03 10:08:10 rpc B2               16384 B rep 1: p50   588.6 us  p99  1081.6 us    36849 B/call      7483 calls/s  cpu  899.6 us/call
+2026/12/03 10:08:16 rpc QSAM             16384 B rep 1: p50   183.9 us  p99   521.2 us    33217 B/call     22211 calls/s  cpu  278.6 us/call
+2026/12/03 10:08:22 rpc QSAM-fetch       16384 B rep 1: p50   184.2 us  p99   526.6 us    33211 B/call     22202 calls/s  cpu  278.4 us/call
+2026/12/03 10:08:29 rpc QSAM-body        16384 B rep 1: p50   226.4 us  p99   641.7 us    33226 B/call     18598 calls/s  cpu  361.8 us/call
+2026/12/03 10:08:35 rpc QSAM-resp        16384 B rep 1: p50   194.7 us  p99   557.4 us    33254 B/call     21349 calls/s  cpu  299.7 us/call
+2026/12/03 10:08:42 rpc QSAM-body-resp   16384 B rep 1: p50   282.2 us  p99   778.4 us    33278 B/call     16243 calls/s  cpu  433.6 us/call
+2026/12/03 10:08:48 rpc QSAM-rekey1000   16384 B rep 1: p50   183.6 us  p99   519.1 us    33222 B/call     21511 calls/s  cpu  281.8 us/call
+2026/12/03 10:08:54 rpc QSAM-rekey100    16384 B rep 1: p50   184.8 us  p99   775.7 us    33288 B/call     17444 calls/s  cpu  305.6 us/call
+2026/12/03 10:09:01 rpc B0                   0 B rep 2: p50   235.3 us  p99   369.8 us      296 B/call     24417 calls/s  cpu  306.1 us/call
+2026/12/03 10:09:06 rpc B1                   0 B rep 2: p50    73.6 us  p99   192.5 us      243 B/call     60434 calls/s  cpu   86.3 us/call
+2026/12/03 10:09:14 rpc B2                   0 B rep 2: p50   490.5 us  p99   869.2 us     3972 B/call     10560 calls/s  cpu  738.1 us/call
+2026/12/03 10:09:20 rpc QSAM                 0 B rep 2: p50    96.3 us  p99   342.2 us      313 B/call     50488 calls/s  cpu  113.7 us/call
+2026/12/03 10:09:26 rpc QSAM-fetch           0 B rep 2: p50    93.1 us  p99   320.3 us      308 B/call     50521 calls/s  cpu  113.0 us/call
+2026/12/03 10:09:31 rpc QSAM-body            0 B rep 2: p50    99.2 us  p99   335.0 us      320 B/call     49474 calls/s  cpu  116.4 us/call
+2026/12/03 10:09:37 rpc QSAM-resp            0 B rep 2: p50   104.9 us  p99   364.8 us      364 B/call     43764 calls/s  cpu  137.7 us/call
+2026/12/03 10:09:43 rpc QSAM-body-resp       0 B rep 2: p50   107.9 us  p99   364.4 us      366 B/call     42460 calls/s  cpu  142.6 us/call
+2026/12/03 10:09:48 rpc QSAM-rekey1000       0 B rep 2: p50    95.9 us  p99   327.5 us      319 B/call     46787 calls/s  cpu  114.9 us/call
+2026/12/03 10:09:54 rpc QSAM-rekey100        0 B rep 2: p50    95.9 us  p99   787.6 us      382 B/call     29291 calls/s  cpu  132.7 us/call
+2026/12/03 10:10:00 rpc B0                1024 B rep 2: p50   235.7 us  p99   430.1 us     2355 B/call     23127 calls/s  cpu  322.3 us/call
+2026/12/03 10:10:06 rpc B1                1024 B rep 2: p50    73.0 us  p99   260.7 us     2291 B/call     55685 calls/s  cpu  103.1 us/call
+2026/12/03 10:10:14 rpc B2                1024 B rep 2: p50   496.1 us  p99   926.0 us     6031 B/call     10354 calls/s  cpu  752.3 us/call
+2026/12/03 10:10:20 rpc QSAM              1024 B rep 2: p50    99.5 us  p99   349.2 us     2375 B/call     45231 calls/s  cpu  130.4 us/call
+2026/12/03 10:10:25 rpc QSAM-fetch        1024 B rep 2: p50    98.7 us  p99   352.4 us     2375 B/call     45398 calls/s  cpu  129.3 us/call
+2026/12/03 10:10:31 rpc QSAM-body         1024 B rep 2: p50   106.0 us  p99   385.2 us     2385 B/call     42889 calls/s  cpu  140.0 us/call
+2026/12/03 10:10:37 rpc QSAM-resp         1024 B rep 2: p50   110.5 us  p99   408.1 us     2421 B/call     39720 calls/s  cpu  154.3 us/call
+2026/12/03 10:10:43 rpc QSAM-body-resp    1024 B rep 2: p50   116.7 us  p99   410.7 us     2424 B/call     36482 calls/s  cpu  171.9 us/call
+2026/12/03 10:10:48 rpc QSAM-rekey1000    1024 B rep 2: p50   102.5 us  p99   362.1 us     2387 B/call     42888 calls/s  cpu  132.0 us/call
+2026/12/03 10:10:54 rpc QSAM-rekey100     1024 B rep 2: p50   102.3 us  p99   784.5 us     2449 B/call     28243 calls/s  cpu  152.5 us/call
+2026/12/03 10:11:01 rpc B0               16384 B rep 2: p50   303.8 us  p99   729.9 us    33148 B/call     16073 calls/s  cpu  465.5 us/call
+2026/12/03 10:11:07 rpc B1               16384 B rep 2: p50   162.0 us  p99   458.8 us    33161 B/call     26251 calls/s  cpu  237.6 us/call
+2026/12/03 10:11:16 rpc B2               16384 B rep 2: p50   588.4 us  p99  1100.3 us    36849 B/call      7963 calls/s  cpu  895.1 us/call
+2026/12/03 10:11:22 rpc QSAM             16384 B rep 2: p50   183.7 us  p99   519.9 us    33216 B/call     22283 calls/s  cpu  277.8 us/call
+2026/12/03 10:11:28 rpc QSAM-fetch       16384 B rep 2: p50   183.5 us  p99   513.2 us    33216 B/call     22066 calls/s  cpu  279.2 us/call
+2026/12/03 10:11:35 rpc QSAM-body        16384 B rep 2: p50   224.9 us  p99   617.0 us    33227 B/call     18801 calls/s  cpu  356.7 us/call
+2026/12/03 10:11:41 rpc QSAM-resp        16384 B rep 2: p50   194.7 us  p99   560.2 us    33253 B/call     21255 calls/s  cpu  300.0 us/call
+2026/12/03 10:11:48 rpc QSAM-body-resp   16384 B rep 2: p50   280.6 us  p99   759.2 us    33278 B/call     16143 calls/s  cpu  436.3 us/call
+2026/12/03 10:11:54 rpc QSAM-rekey1000   16384 B rep 2: p50   183.7 us  p99   525.3 us    33223 B/call     21390 calls/s  cpu  285.6 us/call
+2026/12/03 10:12:00 rpc QSAM-rekey100    16384 B rep 2: p50   183.5 us  p99   802.1 us    33288 B/call     16928 calls/s  cpu  313.7 us/call
+2026/12/03 10:12:07 rpc B0                   0 B rep 3: p50   232.4 us  p99   335.4 us      297 B/call     24553 calls/s  cpu  306.1 us/call
+2026/12/03 10:12:12 rpc B1                   0 B rep 3: p50    74.1 us  p99   192.8 us      244 B/call     60660 calls/s  cpu   86.6 us/call
+2026/12/03 10:12:20 rpc B2                   0 B rep 3: p50   490.8 us  p99   899.7 us     3972 B/call     10616 calls/s  cpu  738.1 us/call
+2026/12/03 10:12:26 rpc QSAM                 0 B rep 3: p50    95.2 us  p99   324.9 us      311 B/call     50329 calls/s  cpu  113.2 us/call
+2026/12/03 10:12:31 rpc QSAM-fetch           0 B rep 3: p50    94.4 us  p99   329.1 us      310 B/call     50622 calls/s  cpu  113.1 us/call
+2026/12/03 10:12:37 rpc QSAM-body            0 B rep 3: p50    99.2 us  p99   348.4 us      318 B/call     48967 calls/s  cpu  117.5 us/call
+2026/12/03 10:12:43 rpc QSAM-resp            0 B rep 3: p50   107.0 us  p99   381.7 us      364 B/call     43420 calls/s  cpu  138.4 us/call
+2026/12/03 10:12:49 rpc QSAM-body-resp       0 B rep 3: p50   108.6 us  p99   376.1 us      366 B/call     42532 calls/s  cpu  142.7 us/call
+2026/12/03 10:12:54 rpc QSAM-rekey1000       0 B rep 3: p50    95.1 us  p99   339.1 us      318 B/call     46883 calls/s  cpu  114.9 us/call
+2026/12/03 10:13:00 rpc QSAM-rekey100        0 B rep 3: p50    98.0 us  p99   818.0 us      386 B/call     29002 calls/s  cpu  133.1 us/call
+2026/12/03 10:13:06 rpc B0                1024 B rep 3: p50   235.2 us  p99   434.8 us     2355 B/call     23306 calls/s  cpu  322.3 us/call
+2026/12/03 10:13:12 rpc B1                1024 B rep 3: p50    74.7 us  p99   282.1 us     2292 B/call     55864 calls/s  cpu  102.7 us/call
+2026/12/03 10:13:20 rpc B2                1024 B rep 3: p50   496.5 us  p99   940.4 us     6031 B/call     10294 calls/s  cpu  751.8 us/call
+2026/12/03 10:13:26 rpc QSAM              1024 B rep 3: p50   100.6 us  p99   356.3 us     2376 B/call     45361 calls/s  cpu  129.4 us/call
+2026/12/03 10:13:31 rpc QSAM-fetch        1024 B rep 3: p50   100.4 us  p99   341.4 us     2377 B/call     45293 calls/s  cpu  130.2 us/call
+2026/12/03 10:13:37 rpc QSAM-body         1024 B rep 3: p50   106.6 us  p99   382.0 us     2387 B/call     43117 calls/s  cpu  140.3 us/call
+2026/12/03 10:13:43 rpc QSAM-resp         1024 B rep 3: p50   110.0 us  p99   379.7 us     2422 B/call     39746 calls/s  cpu  154.7 us/call
+2026/12/03 10:13:48 rpc QSAM-body-resp    1024 B rep 3: p50   116.2 us  p99   411.7 us     2424 B/call     36655 calls/s  cpu  172.4 us/call
+2026/12/03 10:13:54 rpc QSAM-rekey1000    1024 B rep 3: p50   102.4 us  p99   376.9 us     2386 B/call     42702 calls/s  cpu  132.3 us/call
+2026/12/03 10:14:00 rpc QSAM-rekey100     1024 B rep 3: p50   100.8 us  p99   806.0 us     2448 B/call     28180 calls/s  cpu  152.9 us/call
+2026/12/03 10:14:07 rpc B0               16384 B rep 3: p50   312.5 us  p99   742.5 us    33149 B/call     16114 calls/s  cpu  465.7 us/call
+2026/12/03 10:14:13 rpc B1               16384 B rep 3: p50   162.7 us  p99   455.4 us    33161 B/call     26122 calls/s  cpu  240.3 us/call
+2026/12/03 10:14:22 rpc B2               16384 B rep 3: p50   588.0 us  p99  1107.0 us    36849 B/call      7162 calls/s  cpu  898.9 us/call
+2026/12/03 10:14:28 rpc QSAM             16384 B rep 3: p50   183.1 us  p99   518.7 us    33212 B/call     22224 calls/s  cpu  278.3 us/call
+2026/12/03 10:14:34 rpc QSAM-fetch       16384 B rep 3: p50   184.6 us  p99   521.6 us    33215 B/call     22119 calls/s  cpu  279.9 us/call
+2026/12/03 10:14:40 rpc QSAM-body        16384 B rep 3: p50   225.0 us  p99   612.8 us    33227 B/call     16846 calls/s  cpu  378.8 us/call
+2026/12/03 10:14:47 rpc QSAM-resp        16384 B rep 3: p50   195.4 us  p99   558.2 us    33251 B/call     21477 calls/s  cpu  298.3 us/call
+2026/12/03 10:14:54 rpc QSAM-body-resp   16384 B rep 3: p50   282.9 us  p99   768.1 us    33278 B/call     15875 calls/s  cpu  439.7 us/call
+2026/12/03 10:15:00 rpc QSAM-rekey1000   16384 B rep 3: p50   184.4 us  p99   537.2 us    33222 B/call     21562 calls/s  cpu  282.9 us/call
+2026/12/03 10:15:06 rpc QSAM-rekey100    16384 B rep 3: p50   185.1 us  p99   785.1 us    33288 B/call     17332 calls/s  cpu  307.8 us/call
+2026/12/03 10:15:06 done: data/20261203T020500Z
