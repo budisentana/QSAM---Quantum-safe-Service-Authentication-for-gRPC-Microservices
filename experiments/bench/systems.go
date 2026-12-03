@@ -136,6 +136,7 @@ type QSAMVariant struct {
 	Mode     handshake.Mode
 	MaxCalls uint64 // 0: default N_max
 	Fetch    bool   // no registry: fetch cred_B with Credentials/Get
+	NoCache  bool   // server credential cache off
 }
 
 // Systems returns B0, B1, B2 and the given QSAM variants.
@@ -190,6 +191,9 @@ func (f *Fixture) qsamSystem(v QSAMVariant) System {
 	if v.MaxCalls != 0 {
 		desc += fmt.Sprintf(" N_max=%d", v.MaxCalls)
 	}
+	if v.NoCache {
+		desc += ", server credential cache off"
+	}
 	if v.Fetch {
 		desc += ", cred_B fetched"
 	} else {
@@ -199,7 +203,8 @@ func (f *Fixture) qsamSystem(v QSAMVariant) System {
 		Name:        v.Name,
 		Description: desc,
 		ServerOptions: func() ([]grpc.ServerOption, func(*grpc.Server), error) {
-			hs, err := handshake.NewServer(handshake.ServerConfig{Identity: f.idB, Trust: f.trust, Mode: v.Mode})
+			hs, err := handshake.NewServer(handshake.ServerConfig{Identity: f.idB, Trust: f.trust, Mode: v.Mode,
+				DisableCredentialCache: v.NoCache})
 			if err != nil {
 				return nil, nil, err
 			}

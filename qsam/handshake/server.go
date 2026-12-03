@@ -41,6 +41,14 @@ type ServerConfig struct {
 	MaxSessionsPerConn int
 	// Mode must match the clients'.
 	Mode Mode
+	// DisableCredentialCache turns off the cache of verified client
+	// credentials (on by default). With the cache, a client that
+	// reconnects or rekeys with the same credential skips the issuer
+	// signature check; see credential.Cache.
+	DisableCredentialCache bool
+	// CredentialCacheSize bounds the cache; 0 means
+	// credential.DefaultCacheSize.
+	CredentialCacheSize int
 }
 
 // Server is the server (B) side of QSAM. Wrap the server's TLS credentials
@@ -56,6 +64,7 @@ type Server struct {
 	grace    time.Duration
 	maxPerCn int
 	mode     Mode
+	cache    *credential.Cache // nil when disabled
 }
 
 // NewServer checks cfg and returns a Server.
@@ -83,11 +92,23 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if s.maxPerCn == 0 {
 		s.maxPerCn = DefaultMaxSessionsPerConn
 	}
+	if !cfg.DisableCredentialCache {
+		s.cache = credential.NewCache(cfg.CredentialCacheSize)
+	}
 	return s, nil
 }
 
 // Mode returns the configured per-RPC mode.
 func (s *Server) Mode() Mode { return s.mode }
+
+// CredentialCacheStats reports hits and misses of the verified-credential
+// cache (zero when it is disabled).
+func (s *Server) CredentialCacheStats() (hits, misses uint64) {
+	if s.cache == nil {
+		return 0, 0
+	}
+	return s.cache.Stats()
+}
 
 // Register registers the Handshake and Credentials services on gs.
 func (s *Server) Register(gs grpc.ServiceRegistrar) {
@@ -138,7 +159,16 @@ func (h handshakeService) Establish(ctx context.Context, req *qsampb.EstablishRe
 	if err != nil {
 		return nil, errAuth
 	}
-	if err := credA.Verify(s.trust, now); err != nil {
+	credAEnc, err := credA.Marshal()
+	if err != nil {
+		return nil, errAuth
+	}
+	if s.cache != nil {
+		err = s.cache.VerifyEncoded(credA, credAEnc, s.trust, now)
+	} else {
+		err = credA.Verify(s.trust, now)
+	}
+	if err != nil {
 		return nil, errAuth
 	}
 	nonceA, ctB := req.GetNonceA(), req.GetCtB()
@@ -157,10 +187,6 @@ func (h handshakeService) Establish(ctx context.Context, req *qsampb.EstablishRe
 	nonceB := make([]byte, NonceSize)
 	rand.Read(nonceB)
 
-	credAEnc, err := credA.Marshal()
-	if err != nil {
-		return nil, errAuth
-	}
 	th := TranscriptHash(credAEnc, s.credEnc, ctB, ctA, nonceA, nonceB)
 	keys, err := DeriveKeys(x, ssB, ssA, th)
 	if err != nil {

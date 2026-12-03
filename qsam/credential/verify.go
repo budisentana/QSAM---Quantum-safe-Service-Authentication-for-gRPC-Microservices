@@ -31,26 +31,44 @@ type TrustStore map[string]IssuerKey
 
 // Verify checks a credential as in Section 3.3 at time now.
 func (c *Credential) Verify(trusted TrustStore, now time.Time) error {
+	key, err := c.checkFields(trusted, now)
+	if err != nil {
+		return err
+	}
+	return c.checkSignature(key)
+}
+
+// checkFields runs every check of Section 3.3 except the signature, and
+// returns the issuer key to verify the signature with.
+func (c *Credential) checkFields(trusted TrustStore, now time.Time) (IssuerKey, error) {
 	// 1. version and kem_alg.
 	if c.Version != Version {
-		return ErrUnsupportedVersion
+		return nil, ErrUnsupportedVersion
 	}
 	if c.KEMAlg != KEMAlgMLKEM768 {
-		return ErrUnsupportedKEM
+		return nil, ErrUnsupportedKEM
 	}
-	// 5. ek length (checked before the signature; it is cheaper).
+	// 5. ek length.
 	if len(c.EK) != EKSizeMLKEM768 {
-		return ErrBadEKLength
+		return nil, ErrBadEKLength
 	}
 	// 2. issuer_id names a trusted issuer key.
 	key, ok := trusted[c.IssuerID]
 	if !ok || key == nil {
-		return ErrUnknownIssuer
+		return nil, ErrUnknownIssuer
 	}
 	if key.SigAlg() != c.SigAlg {
-		return ErrSigAlgMismatch
+		return nil, ErrSigAlgMismatch
 	}
-	// 3. signature over tbs.
+	// 4. validity window with clock skew.
+	if err := checkValidity(c.NotBefore, c.NotAfter, now); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+// checkSignature is check 3: the issuer's signature over tbs.
+func (c *Credential) checkSignature(key IssuerKey) error {
 	tbs, err := c.TBS()
 	if err != nil {
 		return err
@@ -58,8 +76,7 @@ func (c *Credential) Verify(trusted TrustStore, now time.Time) error {
 	if !key.Verify(tbs, c.Sig) {
 		return ErrBadSignature
 	}
-	// 4. validity window with clock skew.
-	return checkValidity(c.NotBefore, c.NotAfter, now)
+	return nil
 }
 
 // checkValidity reports whether not_before <= now <= not_after, allowing

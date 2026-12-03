@@ -150,6 +150,11 @@ Implementation choices not fixed by the spec:
 - Under body binding, QSAM's client interceptor should be the last in
   the chain, because it passes on an already encoded request.
 - The server keeps at most 8 sessions per TLS connection.
+- The server caches verified client credentials (on by default;
+  `ServerConfig.DisableCredentialCache`). The key is SHA-256 of the full
+  credential encoding, so any change is a miss. A hit skips only the
+  issuer signature check; every other check of Section 3.3 still runs,
+  and entries expire at `not_after` plus the 60 s skew.
 - The rekey 5 minutes before a credential's `not_after` happens once per
   session; credential rotation is out of scope (Section 1).
 

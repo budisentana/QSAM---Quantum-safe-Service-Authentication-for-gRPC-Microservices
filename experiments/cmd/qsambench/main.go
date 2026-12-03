@@ -78,6 +78,7 @@ func main() {
 	all := fx.Systems([]bench.QSAMVariant{
 		{Name: "QSAM"},
 		{Name: "QSAM-fetch", Fetch: true},
+		{Name: "QSAM-nocache", NoCache: true},
 		{Name: "QSAM-body", Mode: handshake.Mode{BodyBinding: true}},
 		{Name: "QSAM-resp", Mode: handshake.Mode{ResponseTags: true}},
 		{Name: "QSAM-body-resp", Mode: handshake.Mode{BodyBinding: true, ResponseTags: true}},

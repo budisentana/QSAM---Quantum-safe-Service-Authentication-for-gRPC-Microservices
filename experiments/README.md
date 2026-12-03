@@ -37,6 +37,7 @@ cryptographic work.
 | B0, B1, B2 | Baselines (spec Section 10) |
 | QSAM | Default mode, cred_B from the registry |
 | QSAM-fetch | cred_B fetched with Credentials/Get (Section 5.4) |
+| QSAM-nocache | Server credential cache off (QSAM's default is on) |
 | QSAM-body, QSAM-resp, QSAM-body-resp | Optional modes (Section 5.2) |
 | QSAM-rekey1000, QSAM-rekey100 | N_max = 1000 and 100 (rekey ablation) |
 

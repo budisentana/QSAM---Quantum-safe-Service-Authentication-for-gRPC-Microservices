@@ -3,6 +3,7 @@ package interceptor_test
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -394,6 +395,31 @@ func TestStaleSessionRetried(t *testing.T) {
 	}
 	if n := len(s.server.Peers()); n != 1 {
 		t.Errorf("handler ran %d times, want 1", n)
+	}
+}
+
+func TestServerCredentialCache(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("disabled=%v", disabled), func(t *testing.T) {
+			s := newSetup(t, handshake.ServerConfig{DisableCredentialCache: disabled})
+			ctx := ctxT(t)
+			// Three clients with the same identity: three handshakes, but
+			// with the cache only the first verifies the signature.
+			for i := 0; i < 3; i++ {
+				c := s.env.NewClient(s.a, handshake.ClientConfig{})
+				if err := check(ctx, s.env.Dial(s.server.Addr, c)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hits, misses := s.server.QSAM.CredentialCacheStats()
+			want := [2]uint64{2, 1}
+			if disabled {
+				want = [2]uint64{0, 0}
+			}
+			if [2]uint64{hits, misses} != want {
+				t.Errorf("hits=%d misses=%d, want %v", hits, misses, want)
+			}
+		})
 	}
 }
 
