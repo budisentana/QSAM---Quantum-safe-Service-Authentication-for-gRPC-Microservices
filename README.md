@@ -17,17 +17,25 @@ Phase 0: project setup.
 - Credential format (spec Section 3) and an ML-DSA-65 issuer: done.
 - Baselines B1 and B2 channel (TLS 1.3, X25519MLKEM768, ML-DSA-65 mutual
   TLS): done, with a test that proves it from the wire (below).
-- B0, the B2 bearer token, the handshake, interceptors and registry: in
-  progress.
+- Handshake and key schedule (Section 4), per-RPC tags with replay
+  window (Section 5, default mode), credential fetch (Section 5.4) and
+  rekeying (Section 6): done.
+- Not yet: B0, the B2 bearer token, body binding and response tags
+  (optional modes of Section 5.2).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `qsam/credential` | Credential encoding, verification, ML-DSA-65 CA |
-| `qsam/handshake` | Channel setup (Section 4), not yet implemented |
-| `qsam/interceptor` | Per-RPC tags (Section 5), not yet implemented |
+| `qsam/handshake` | Establish and Credentials RPCs, key schedule, sessions, rekeying |
+| `qsam/interceptor` | gRPC interceptors: per-RPC tags and their checks |
 | `qsam/registry` | Credential lookup interface |
+| `qsam/qsampb` | Generated code for `proto/qsam/v1/qsam.proto` (Section 7) |
+| `qsam/internal/replay` | 1,024-entry sliding replay window |
+| `qsam/internal/qsamtest` | End-to-end test environment |
+| `proto/` | Protobuf service definition |
+| `scripts/` | Code generation and test-vector cross-check |
 | `baselines/` | B0, B1, B2 comparison configurations (Section 10) |
 | `internal/pqpki` | ML-DSA-65 X.509 PKI and TLS 1.3 configurations |
 | `internal/tlswire` | Test-only TLS 1.3 handshake inspector |
@@ -78,6 +86,68 @@ on purpose, regenerate the file with:
 ```sh
 go test ./qsam/credential -run TestTBSGolden -update
 ```
+
+Run everything with the race detector:
+
+```sh
+go test -race ./...
+```
+
+## Using QSAM
+
+```go
+// Server (B)
+hs, _ := handshake.NewServer(handshake.ServerConfig{Identity: idB, Trust: trust})
+gs := grpc.NewServer(append([]grpc.ServerOption{grpc.Creds(tlsCreds)},
+	interceptor.ServerOptions(hs)...)...)
+hs.Register(gs)
+
+// Client (A)
+hc, _ := handshake.NewClient(handshake.ClientConfig{
+	Identity: idA, Trust: trust, ServerID: "payments.prod"})
+cc, _ := grpc.NewClient(addr, append([]grpc.DialOption{
+	grpc.WithTransportCredentials(tlsCreds)}, interceptor.DialOptions(hc)...)...)
+```
+
+Handlers read the authenticated caller with `interceptor.PeerServiceID(ctx)`.
+
+Implementation choices not fixed by the spec:
+
+- One `handshake.Client` per `grpc.ClientConn`, which is assumed to use
+  one TLS connection at a time (grpc-go's default `pick_first`).
+- If grpc-go moves to a new TLS connection before the client notices, a
+  unary RPC is rejected because the old sid is unknown on the new
+  connection. The client then re-handshakes and retries once. It does this
+  only when `grpc.Peer` shows the RPC used a different connection, where
+  the server cannot have run a handler. Streams are not retried.
+- Streams are tagged once, when they open.
+- The server keeps at most 8 sessions per TLS connection.
+- The rekey 5 minutes before a credential's `not_after` happens once per
+  session; credential rotation is out of scope (Section 1).
+
+## Test vectors
+
+`qsam/credential/testdata/tbs_golden.hex` (credential signed bytes) and
+`qsam/handshake/testdata/key_schedule_v1.json` (transcript hash, key
+schedule, `conf_B` and RPC tag) are language-neutral test vectors.
+`scripts/crosscheck_vectors.py` recomputes both from the spec with the
+Python standard library only:
+
+```sh
+python3 scripts/crosscheck_vectors.py
+```
+
+## Regenerating protobuf code
+
+```sh
+./scripts/gen-proto.sh
+```
+
+This builds pinned versions of `buf`, `protoc-gen-go` and
+`protoc-gen-go-grpc` into a temporary directory and removes them
+afterwards. The generated code is committed, so building does not need it.
+`buf.yaml` turns off the naming lint rules that would rename the
+services in Section 7 (for example `qsam.v1.Credentials/Get`).
 
 ## Evidence that B1/B2 use post-quantum mutual TLS
 

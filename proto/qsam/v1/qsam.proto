@@ -1,0 +1,41 @@
+// QSAM service definition (protocol spec, Section 7).
+syntax = "proto3";
+
+package qsam.v1;
+
+option go_package = "github.com/budisentana/qsam/qsam/qsampb;qsampb";
+
+service Handshake {
+  rpc Establish(EstablishRequest) returns (EstablishResponse);
+}
+
+service Credentials {
+  rpc Get(GetCredentialRequest) returns (Credential);
+}
+
+message Credential {
+  uint32 version     = 1;
+  string service_id  = 2;
+  string kem_alg     = 3;
+  bytes  ek          = 4;
+  uint64 not_before  = 5;
+  uint64 not_after   = 6;
+  string issuer_id   = 7;
+  string sig_alg     = 8;
+  bytes  sig         = 9;
+}
+
+message EstablishRequest {
+  Credential cred_a  = 1;
+  bytes      ct_b    = 2;
+  bytes      nonce_a = 3;
+}
+
+message EstablishResponse {
+  bytes ct_a    = 1;
+  bytes nonce_b = 2;
+  bytes sid     = 3;
+  bytes conf_b  = 4;
+}
+
+message GetCredentialRequest {}

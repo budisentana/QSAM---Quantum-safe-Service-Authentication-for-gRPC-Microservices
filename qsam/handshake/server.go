@@ -1,0 +1,296 @@
+package handshake
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"encoding/binary"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/stats"
+	"google.golang.org/grpc/status"
+
+	"github.com/budisentana/qsam/qsam/credential"
+	"github.com/budisentana/qsam/qsam/internal/replay"
+	"github.com/budisentana/qsam/qsam/qsampb"
+)
+
+// Server defaults.
+const (
+	DefaultRekeyGrace         = 5 * time.Second // Section 6
+	DefaultMaxSessionsPerConn = 8
+)
+
+// errAuth is the single error returned for any authentication failure, so
+// the response does not reveal which check failed (Section 5.3).
+var errAuth = status.Error(codes.Unauthenticated, "qsam: unauthenticated")
+
+// ServerConfig configures the server (B) side.
+type ServerConfig struct {
+	Identity Identity
+	// Trust holds the issuer keys accepted for client credentials.
+	Trust credential.TrustStore
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// RekeyGrace is how long a replaced sid stays valid; 0 means 5 s.
+	RekeyGrace time.Duration
+	// MaxSessionsPerConn bounds session state per TLS connection; the
+	// oldest session is dropped beyond it. 0 means 8.
+	MaxSessionsPerConn int
+}
+
+// Server is the server (B) side of QSAM. Install StatsHandler on the
+// grpc.Server, register the services with Register, and add the
+// interceptors from package interceptor.
+type Server struct {
+	id       Identity
+	credEnc  []byte
+	credPB   *qsampb.Credential
+	trust    credential.TrustStore
+	now      func() time.Time
+	grace    time.Duration
+	maxPerCn int
+}
+
+// NewServer checks cfg and returns a Server.
+func NewServer(cfg ServerConfig) (*Server, error) {
+	if err := cfg.Identity.check(); err != nil {
+		return nil, err
+	}
+	enc, err := cfg.Identity.Credential.Marshal()
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		id:       cfg.Identity,
+		credEnc:  enc,
+		credPB:   credentialToProto(cfg.Identity.Credential),
+		trust:    cfg.Trust,
+		now:      nowFunc(cfg.Now),
+		grace:    cfg.RekeyGrace,
+		maxPerCn: cfg.MaxSessionsPerConn,
+	}
+	if s.grace == 0 {
+		s.grace = DefaultRekeyGrace
+	}
+	if s.maxPerCn == 0 {
+		s.maxPerCn = DefaultMaxSessionsPerConn
+	}
+	return s, nil
+}
+
+// Register registers the Handshake and Credentials services on gs.
+func (s *Server) Register(gs grpc.ServiceRegistrar) {
+	qsampb.RegisterHandshakeServer(gs, handshakeService{s: s})
+	qsampb.RegisterCredentialsServer(gs, credentialsService{s: s})
+}
+
+// StatsHandler tracks TLS connections so that sessions are bound to the
+// connection they were established on and removed when it closes. It must
+// be installed with grpc.StatsHandler.
+func (s *Server) StatsHandler() stats.Handler { return connTracker{} }
+
+// serverSession is B's state for one sid (Section 4.3).
+type serverSession struct {
+	sid      [SIDSize]byte
+	peerID   string
+	c2s, s2c [KeySize]byte
+	created  time.Time
+
+	mu       sync.Mutex
+	window   replay.Window
+	calls    uint64
+	retireAt time.Time // zero while current; set when replaced by a rekey
+}
+
+// connState holds the sessions of one TLS connection.
+type connState struct {
+	mu       sync.Mutex
+	closed   bool
+	sessions map[[SIDSize]byte]*serverSession
+}
+
+type connKey struct{}
+
+type connTracker struct{}
+
+func (connTracker) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+	return context.WithValue(ctx, connKey{}, &connState{sessions: map[[SIDSize]byte]*serverSession{}})
+}
+
+func (connTracker) HandleConn(ctx context.Context, st stats.ConnStats) {
+	if _, ok := st.(*stats.ConnEnd); !ok {
+		return
+	}
+	if cs, ok := ctx.Value(connKey{}).(*connState); ok {
+		cs.mu.Lock()
+		cs.closed = true
+		cs.sessions = nil
+		cs.mu.Unlock()
+	}
+}
+
+func (connTracker) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+func (connTracker) HandleRPC(context.Context, stats.RPCStats)                       {}
+
+func connFromContext(ctx context.Context) *connState {
+	cs, _ := ctx.Value(connKey{}).(*connState)
+	return cs
+}
+
+func tlsStateFromContext(ctx context.Context) (*credentials.TLSInfo, bool) {
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return nil, false
+	}
+	ti, ok := p.AuthInfo.(credentials.TLSInfo)
+	return &ti, ok
+}
+
+type handshakeService struct {
+	qsampb.UnimplementedHandshakeServer
+	s *Server
+}
+
+// Establish is B's side of Section 4.1.
+func (h handshakeService) Establish(ctx context.Context, req *qsampb.EstablishRequest) (*qsampb.EstablishResponse, error) {
+	s := h.s
+	cs := connFromContext(ctx)
+	if cs == nil {
+		return nil, status.Error(codes.Internal, "qsam: server stats handler not installed")
+	}
+	ti, ok := tlsStateFromContext(ctx)
+	if !ok {
+		return nil, status.Error(codes.FailedPrecondition, "qsam: TLS required")
+	}
+	x, err := Exporter(&ti.State)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	now := s.now()
+
+	credA, err := credentialFromProto(req.GetCredA())
+	if err != nil {
+		return nil, errAuth
+	}
+	if err := credA.Verify(s.trust, now); err != nil {
+		return nil, errAuth
+	}
+	nonceA, ctB := req.GetNonceA(), req.GetCtB()
+	if len(nonceA) != NonceSize {
+		return nil, errAuth
+	}
+	ssB, err := s.id.DecapsulationKey.Decapsulate(ctB)
+	if err != nil {
+		return nil, errAuth
+	}
+	ekA, err := credA.EncapsulationKey()
+	if err != nil {
+		return nil, errAuth
+	}
+	ssA, ctA := ekA.Encapsulate()
+	nonceB := make([]byte, NonceSize)
+	rand.Read(nonceB)
+
+	credAEnc, err := credA.Marshal()
+	if err != nil {
+		return nil, errAuth
+	}
+	th := TranscriptHash(credAEnc, s.credEnc, ctB, ctA, nonceA, nonceB)
+	keys, err := DeriveKeys(x, ssB, ssA, th)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "qsam: key schedule failed")
+	}
+	conf := ConfB(keys.Conf, th)
+
+	if err := s.addSession(cs, &serverSession{
+		sid: keys.SID, peerID: credA.ServiceID, c2s: keys.C2S, s2c: keys.S2C, created: now,
+	}, now); err != nil {
+		return nil, err
+	}
+	return &qsampb.EstablishResponse{CtA: ctA, NonceB: nonceB, Sid: keys.SID[:], ConfB: conf[:]}, nil
+}
+
+// addSession stores ss on the connection. Sessions it replaces stay valid
+// for the grace period (Section 6).
+func (s *Server) addSession(cs *connState, ss *serverSession, now time.Time) error {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.closed {
+		return status.Error(codes.Unavailable, "qsam: connection closed")
+	}
+	var oldest *serverSession
+	for sid, old := range cs.sessions {
+		old.mu.Lock()
+		if old.retireAt.IsZero() {
+			old.retireAt = now.Add(s.grace)
+		}
+		expired := !now.Before(old.retireAt)
+		old.mu.Unlock()
+		if expired {
+			delete(cs.sessions, sid)
+			continue
+		}
+		if oldest == nil || old.created.Before(oldest.created) {
+			oldest = old
+		}
+	}
+	if len(cs.sessions) >= s.maxPerCn && oldest != nil {
+		delete(cs.sessions, oldest.sid)
+	}
+	cs.sessions[ss.sid] = ss
+	return nil
+}
+
+// Authenticate checks one RPC (Section 5.3): sid is known on this TLS
+// connection, the tag matches, and seq is fresh. It returns the caller's
+// service_id. sid, seq and tag are the raw metadata values.
+func (s *Server) Authenticate(ctx context.Context, method string, sid, seq, tag []byte) (string, bool) {
+	cs := connFromContext(ctx)
+	if cs == nil || len(sid) != SIDSize || len(seq) != 8 || len(tag) != TagSize {
+		return "", false
+	}
+	var id [SIDSize]byte
+	copy(id[:], sid)
+	now := s.now()
+
+	cs.mu.Lock()
+	ss := cs.sessions[id]
+	cs.mu.Unlock()
+	if ss == nil {
+		return "", false
+	}
+	n := binary.BigEndian.Uint64(seq)
+	want := Tag(ss.c2s, id, n, method)
+	if !hmac.Equal(want[:], tag) {
+		return "", false
+	}
+
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if !ss.retireAt.IsZero() && !now.Before(ss.retireAt) {
+		return "", false
+	}
+	// The replay check comes after the tag check, so forged tags cannot
+	// move the window.
+	if !ss.window.Accept(n) {
+		return "", false
+	}
+	ss.calls++
+	return ss.peerID, true
+}
+
+type credentialsService struct {
+	qsampb.UnimplementedCredentialsServer
+	s *Server
+}
+
+// Get returns B's own credential (Section 5.4).
+func (c credentialsService) Get(context.Context, *qsampb.GetCredentialRequest) (*qsampb.Credential, error) {
+	return c.s.credPB, nil
+}
