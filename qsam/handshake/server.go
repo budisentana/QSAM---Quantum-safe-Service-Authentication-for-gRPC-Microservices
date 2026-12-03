@@ -10,9 +10,6 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/peer"
-	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 
 	"github.com/budisentana/qsam/qsam/credential"
@@ -46,9 +43,10 @@ type ServerConfig struct {
 	Mode Mode
 }
 
-// Server is the server (B) side of QSAM. Install StatsHandler on the
-// grpc.Server, register the services with Register, and add the
-// interceptors from package interceptor.
+// Server is the server (B) side of QSAM. Wrap the server's TLS credentials
+// with Credentials, register the services with Register, and add the
+// interceptors from package interceptor (interceptor.ServerOptions does
+// the first and last).
 type Server struct {
 	id       Identity
 	credEnc  []byte
@@ -97,11 +95,6 @@ func (s *Server) Register(gs grpc.ServiceRegistrar) {
 	qsampb.RegisterCredentialsServer(gs, credentialsService{s: s})
 }
 
-// StatsHandler tracks TLS connections so that sessions are bound to the
-// connection they were established on and removed when it closes. It must
-// be installed with grpc.StatsHandler.
-func (s *Server) StatsHandler() stats.Handler { return connTracker{} }
-
 // serverSession is B's state for one sid (Section 4.3).
 type serverSession struct {
 	sid      [SIDSize]byte
@@ -122,43 +115,6 @@ type connState struct {
 	sessions map[[SIDSize]byte]*serverSession
 }
 
-type connKey struct{}
-
-type connTracker struct{}
-
-func (connTracker) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
-	return context.WithValue(ctx, connKey{}, &connState{sessions: map[[SIDSize]byte]*serverSession{}})
-}
-
-func (connTracker) HandleConn(ctx context.Context, st stats.ConnStats) {
-	if _, ok := st.(*stats.ConnEnd); !ok {
-		return
-	}
-	if cs, ok := ctx.Value(connKey{}).(*connState); ok {
-		cs.mu.Lock()
-		cs.closed = true
-		cs.sessions = nil
-		cs.mu.Unlock()
-	}
-}
-
-func (connTracker) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
-func (connTracker) HandleRPC(context.Context, stats.RPCStats)                       {}
-
-func connFromContext(ctx context.Context) *connState {
-	cs, _ := ctx.Value(connKey{}).(*connState)
-	return cs
-}
-
-func tlsStateFromContext(ctx context.Context) (*credentials.TLSInfo, bool) {
-	p, ok := peer.FromContext(ctx)
-	if !ok {
-		return nil, false
-	}
-	ti, ok := p.AuthInfo.(credentials.TLSInfo)
-	return &ti, ok
-}
-
 type handshakeService struct {
 	qsampb.UnimplementedHandshakeServer
 	s *Server
@@ -169,13 +125,10 @@ func (h handshakeService) Establish(ctx context.Context, req *qsampb.EstablishRe
 	s := h.s
 	cs := connFromContext(ctx)
 	if cs == nil {
-		return nil, status.Error(codes.Internal, "qsam: server stats handler not installed")
+		return nil, status.Error(codes.FailedPrecondition, "qsam: connection not set up with Server.Credentials")
 	}
-	ti, ok := tlsStateFromContext(ctx)
-	if !ok {
-		return nil, status.Error(codes.FailedPrecondition, "qsam: TLS required")
-	}
-	x, err := Exporter(&ti.State)
+	st, _ := TLSState(ctx)
+	x, err := Exporter(st)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}

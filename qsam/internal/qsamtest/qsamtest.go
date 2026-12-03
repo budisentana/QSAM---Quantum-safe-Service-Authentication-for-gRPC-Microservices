@@ -146,8 +146,7 @@ func (e *Env) StartServer(id handshake.Identity, cfg handshake.ServerConfig, ext
 			s.mu.Unlock()
 		}
 	}
-	opts := []grpc.ServerOption{grpc.Creds(credentials.NewTLS(pqpki.ServerOnlyServerConfig(cert)))}
-	opts = append(opts, interceptor.ServerOptions(hs)...)
+	opts := interceptor.ServerOptions(hs, credentials.NewTLS(pqpki.ServerOnlyServerConfig(cert)))
 	opts = append(opts,
 		grpc.ChainUnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 			record(ctx)
@@ -195,16 +194,32 @@ func (e *Env) NewClient(id handshake.Identity, cfg handshake.ClientConfig) *hand
 	return c
 }
 
+func (e *Env) tlsCreds() credentials.TransportCredentials {
+	return credentials.NewTLS(pqpki.ServerOnlyClientConfig(e.TLSCA.Pool(), ServerName))
+}
+
 // Dial connects to addr over TLS 1.3 (server-only, X25519MLKEM768). With a
-// non-nil client the QSAM interceptors are installed; with nil it is a
-// plain TLS client.
+// non-nil client QSAM is installed (interceptor.DialOptions); with nil it
+// is a plain TLS client.
 func (e *Env) Dial(addr string, c *handshake.Client) *grpc.ClientConn {
 	e.T.Helper()
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(
-		credentials.NewTLS(pqpki.ServerOnlyClientConfig(e.TLSCA.Pool(), ServerName)))}
+	opts := []grpc.DialOption{grpc.WithTransportCredentials(e.tlsCreds())}
 	if c != nil {
-		opts = append(opts, interceptor.DialOptions(c)...)
+		opts = interceptor.DialOptions(c, e.tlsCreds())
 	}
+	return e.newConn(addr, opts)
+}
+
+// DialRaw connects with c's wrapped TLS credentials but no QSAM
+// interceptors, so tests can drive c's sessions and set QSAM metadata by
+// hand.
+func (e *Env) DialRaw(addr string, c *handshake.Client) *grpc.ClientConn {
+	e.T.Helper()
+	return e.newConn(addr, []grpc.DialOption{grpc.WithTransportCredentials(c.Credentials(e.tlsCreds()))})
+}
+
+func (e *Env) newConn(addr string, opts []grpc.DialOption) *grpc.ClientConn {
+	e.T.Helper()
 	cc, err := grpc.NewClient(addr, opts...)
 	if err != nil {
 		e.T.Fatal(err)

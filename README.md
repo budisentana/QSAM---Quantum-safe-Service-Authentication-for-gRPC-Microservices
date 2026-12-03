@@ -98,20 +98,22 @@ go test -race ./...
 ## Using QSAM
 
 ```go
-// Server (B)
+// Server (B): serverTLS is TLS 1.3 transport credentials.
 hs, _ := handshake.NewServer(handshake.ServerConfig{Identity: idB, Trust: trust})
-gs := grpc.NewServer(append([]grpc.ServerOption{grpc.Creds(tlsCreds)},
-	interceptor.ServerOptions(hs)...)...)
+gs := grpc.NewServer(interceptor.ServerOptions(hs, serverTLS)...)
 hs.Register(gs)
 
-// Client (A)
+// Client (A): one handshake.Client per ClientConn.
 hc, _ := handshake.NewClient(handshake.ClientConfig{
 	Identity: idA, Trust: trust, ServerID: "payments.prod"})
-cc, _ := grpc.NewClient(addr, append([]grpc.DialOption{
-	grpc.WithTransportCredentials(tlsCreds)}, interceptor.DialOptions(hc)...)...)
+cc, _ := grpc.NewClient(addr, interceptor.DialOptions(hc, clientTLS)...)
 ```
 
 Handlers read the authenticated caller with `interceptor.PeerServiceID(ctx)`.
+QSAM wraps the TLS credentials to bind sessions to their TLS connection,
+so a connection's `peer.AuthInfo` is a `handshake.AuthInfo` (embedding
+`credentials.TLSInfo`). Use `handshake.TLSState(ctx)` to read the TLS
+state.
 
 The optional modes are set with `handshake.Mode{BodyBinding, ResponseTags}`
 in both `ServerConfig.Mode` and `ClientConfig.Mode`; the two sides must
@@ -129,6 +131,10 @@ Implementation choices not fixed by the spec:
 
 - One `handshake.Client` per `grpc.ClientConn`, which is assumed to use
   one TLS connection at a time (grpc-go's default `pick_first`).
+- Sessions are bound to TLS connections through the wrapped transport
+  credentials, not a gRPC stats handler: gRPC calls stats handlers on
+  every RPC event, which cost about 7.5 µs of latency and 17 µs of CPU
+  per call in our measurements.
 - If grpc-go moves to a new TLS connection before the client notices, a
   unary RPC is rejected because the old sid is unknown on the new
   connection. The client then re-handshakes and retries once. It does this

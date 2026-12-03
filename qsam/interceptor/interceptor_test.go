@@ -159,8 +159,8 @@ const checkMethod = "/grpc.health.v1.Health/Check"
 func TestServerChecks(t *testing.T) {
 	s := newSetup(t, handshake.ServerConfig{})
 	ctx := ctxT(t)
-	cc := s.env.Dial(s.server.Addr, nil) // plain client: metadata set by hand
 	c := s.env.NewClient(s.a, handshake.ClientConfig{})
+	cc := s.env.DialRaw(s.server.Addr, c) // no interceptors: metadata set by hand
 	sess, err := c.Session(ctx, cc)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestServerChecks(t *testing.T) {
 	expect("seq 977 inside window", rawCall(ctx, cc, sid, 977, tagFor(977, checkMethod)), true)
 
 	// The sid belongs to this TLS connection only (Section 5.3, check 1).
-	cc2 := s.env.Dial(s.server.Addr, nil)
+	cc2 := s.env.DialRaw(s.server.Addr, c)
 	expect("sid on another TLS connection", rawCall(ctx, cc2, sid, 3000, tagFor(3000, checkMethod)), false)
 }
 
@@ -262,7 +262,7 @@ func TestRekeyAfterMaxCallsWithGrace(t *testing.T) {
 	s := newSetup(t, handshake.ServerConfig{})
 	ctx := ctxT(t)
 	c := s.env.NewClient(s.a, handshake.ClientConfig{MaxCalls: 3})
-	cc := s.env.Dial(s.server.Addr, nil)
+	cc := s.env.DialRaw(s.server.Addr, c)
 	call := func() (*handshake.ClientSession, error) {
 		sess, err := c.Session(ctx, cc)
 		if err != nil {
@@ -370,6 +370,31 @@ func TestNewTLSConnectionGetsNewSession(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Logf("%d calls over %d TLS connections, all succeeded", calls, c.Handshakes())
+}
+
+// TestStaleSessionRetried creates the case the client retry exists for:
+// the client's session belongs to an open TLS connection, but the RPC goes
+// out on another one. The server rejects the unknown sid before any
+// handler runs, and the client re-handshakes on the new connection and
+// retries once.
+func TestStaleSessionRetried(t *testing.T) {
+	s := newSetup(t, handshake.ServerConfig{})
+	ctx := ctxT(t)
+	c := s.env.NewClient(s.a, handshake.ClientConfig{})
+	first := s.env.DialRaw(s.server.Addr, c)
+	if _, err := c.Session(ctx, first); err != nil { // session on the first connection
+		t.Fatal(err)
+	}
+	second := s.env.Dial(s.server.Addr, c) // same client, another TLS connection
+	if err := check(ctx, second); err != nil {
+		t.Fatalf("call on the second connection: %v", err)
+	}
+	if c.Handshakes() != 2 {
+		t.Errorf("handshakes = %d, want 2 (one re-handshake for the retry)", c.Handshakes())
+	}
+	if n := len(s.server.Peers()); n != 1 {
+		t.Errorf("handler ran %d times, want 1", n)
+	}
 }
 
 func TestServerConfigErrors(t *testing.T) {

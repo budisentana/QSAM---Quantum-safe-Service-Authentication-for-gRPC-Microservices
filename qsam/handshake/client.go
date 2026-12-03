@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
-	"google.golang.org/grpc/stats"
 
 	"github.com/budisentana/qsam/qsam/credential"
 	"github.com/budisentana/qsam/qsam/qsampb"
@@ -51,7 +49,8 @@ type ClientConfig struct {
 
 // Client is the client (A) side of QSAM for one grpc.ClientConn, which is
 // assumed to use a single TLS connection at a time (grpc-go's default
-// pick_first policy). Install StatsHandler on that ClientConn.
+// pick_first policy). Wrap that ClientConn's TLS credentials with
+// Credentials (interceptor.DialOptions does this).
 type Client struct {
 	cfg     ClientConfig
 	credEnc []byte
@@ -69,22 +68,22 @@ type Client struct {
 
 // ClientSession holds A's keys for one sid.
 type ClientSession struct {
-	sid       [SIDSize]byte
-	c2s, s2c  [KeySize]byte
-	created   time.Time
-	notAfter  uint64 // earliest not_after of cred_A and cred_B
-	localAddr string
-	seq       atomic.Uint64
+	sid      [SIDSize]byte
+	c2s, s2c [KeySize]byte
+	created  time.Time
+	notAfter uint64      // earliest not_after of cred_A and cred_B
+	conn     *clientConn // the TLS connection the session belongs to
+	seq      atomic.Uint64
 }
 
 // SID returns the session id.
 func (s *ClientSession) SID() [SIDSize]byte { return s.sid }
 
-// OnOtherConn reports whether local, the local address an RPC was sent
-// from, belongs to a different TLS connection than the one s was
-// established on.
-func (s *ClientSession) OnOtherConn(local net.Addr) bool {
-	return s.localAddr != "" && local != nil && local.String() != s.localAddr
+// OnOtherConn reports whether an RPC whose peer AuthInfo is ai was sent on
+// a different TLS connection than the one s was established on.
+func (s *ClientSession) OnOtherConn(ai credentials.AuthInfo) bool {
+	a, ok := ai.(AuthInfo)
+	return ok && a.client != s.conn
 }
 
 // Tag computes the request tag for seq and method without using the
@@ -253,11 +252,11 @@ func (c *Client) establish(ctx context.Context, cc grpc.ClientConnInterface, now
 	if err != nil {
 		return nil, fmt.Errorf("qsam: handshake: %w", err)
 	}
-	ti, ok := p.AuthInfo.(credentials.TLSInfo)
-	if !ok {
-		return nil, errors.New("qsam: handshake did not run over TLS")
+	ai, ok := p.AuthInfo.(AuthInfo)
+	if !ok || ai.client == nil {
+		return nil, errors.New("qsam: connection not set up with Client.Credentials")
 	}
-	x, err := Exporter(&ti.State)
+	x, err := Exporter(&ai.State)
 	if err != nil {
 		return nil, err
 	}
@@ -283,45 +282,8 @@ func (c *Client) establish(ctx context.Context, cc grpc.ClientConnInterface, now
 	s := &ClientSession{
 		sid: keys.SID, c2s: keys.C2S, s2c: keys.S2C, created: now,
 		notAfter: min(c.cfg.Identity.Credential.NotAfter, credB.NotAfter),
-	}
-	if p.LocalAddr != nil {
-		s.localAddr = p.LocalAddr.String()
+		conn:     ai.client,
 	}
 	c.handshakes.Add(1)
 	return s, nil
-}
-
-// StatsHandler drops the session when its TLS connection closes, so the
-// next RPC runs a new handshake on the new connection. Install it with
-// grpc.WithStatsHandler.
-func (c *Client) StatsHandler() stats.Handler { return clientTracker{c} }
-
-type clientTracker struct{ c *Client }
-
-type clientConnKey struct{}
-
-func (t clientTracker) TagConn(ctx context.Context, info *stats.ConnTagInfo) context.Context {
-	return context.WithValue(ctx, clientConnKey{}, addrString(info.LocalAddr))
-}
-
-func (t clientTracker) HandleConn(ctx context.Context, st stats.ConnStats) {
-	if _, ok := st.(*stats.ConnEnd); !ok {
-		return
-	}
-	local, _ := ctx.Value(clientConnKey{}).(string)
-	t.c.mu.Lock()
-	if s := t.c.sess; s != nil && (s.localAddr == "" || s.localAddr == local) {
-		t.c.sess = nil
-	}
-	t.c.mu.Unlock()
-}
-
-func (clientTracker) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
-func (clientTracker) HandleRPC(context.Context, stats.RPCStats)                       {}
-
-func addrString(a net.Addr) string {
-	if a == nil {
-		return ""
-	}
-	return a.String()
 }

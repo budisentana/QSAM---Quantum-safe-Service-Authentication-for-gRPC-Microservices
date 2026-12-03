@@ -26,6 +26,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
@@ -60,11 +61,11 @@ func PeerServiceID(ctx context.Context) (string, bool) {
 }
 
 // ServerOptions returns everything a grpc.Server needs for QSAM: the
-// connection tracker, the interceptors and, under body binding, the
-// codec. Also call s.Register on the server.
-func ServerOptions(s *handshake.Server) []grpc.ServerOption {
+// server's TLS credentials wrapped by s, the interceptors and, under body
+// binding, the codec. Also call s.Register on the server.
+func ServerOptions(s *handshake.Server, tlsCreds credentials.TransportCredentials) []grpc.ServerOption {
 	var codec *bodyCodec
-	opts := []grpc.ServerOption{grpc.StatsHandler(s.StatsHandler())}
+	opts := []grpc.ServerOption{grpc.Creds(s.Credentials(tlsCreds))}
 	if s.Mode().BodyBinding {
 		codec = newBodyCodec(true)
 		opts = append(opts, grpc.ForceServerCodecV2(codec))
@@ -74,10 +75,12 @@ func ServerOptions(s *handshake.Server) []grpc.ServerOption {
 		grpc.ChainStreamInterceptor(streamServer(s, codec)))
 }
 
-// DialOptions returns everything a grpc.ClientConn needs for QSAM.
-func DialOptions(c *handshake.Client) []grpc.DialOption {
+// DialOptions returns everything a grpc.ClientConn needs for QSAM: the
+// client's TLS credentials wrapped by c, the interceptors and, under body
+// binding, the codec. Use one handshake.Client per ClientConn.
+func DialOptions(c *handshake.Client, tlsCreds credentials.TransportCredentials) []grpc.DialOption {
 	var codec *bodyCodec
-	opts := []grpc.DialOption{grpc.WithStatsHandler(c.StatsHandler())}
+	opts := []grpc.DialOption{grpc.WithTransportCredentials(c.Credentials(tlsCreds))}
 	if m := c.Mode(); m.BodyBinding {
 		codec = newBodyCodec(m.ResponseTags) // response hashes only for response tags
 		opts = append(opts, grpc.WithDefaultCallOptions(grpc.ForceCodecV2(codec)))
@@ -92,9 +95,9 @@ func DialOptions(c *handshake.Client) []grpc.DialOption {
 // If grpc-go has moved the ClientConn to a new TLS connection before the
 // client noticed, the RPC is sent with a sid the new connection does not
 // know and the server rejects it before running any handler. In exactly
-// that case (UNAUTHENTICATED, and grpc.Peer shows a different local
-// address than the session's connection) the interceptor drops the
-// session, runs a new handshake and retries once.
+// that case (UNAUTHENTICATED, and grpc.Peer shows a different TLS
+// connection than the session's) the interceptor drops the session, runs
+// a new handshake and retries once.
 func unaryClient(c *handshake.Client, codec *bodyCodec) grpc.UnaryClientInterceptor {
 	mode := c.Mode()
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn,
@@ -125,7 +128,7 @@ func unaryClient(c *handshake.Client, codec *bodyCodec) grpc.UnaryClientIntercep
 			var p peer.Peer
 			err = invoker(tagContext(ctx, s.SID(), seq, tag), method, req, reply, cc, append(opts, grpc.Peer(&p))...)
 			if err != nil {
-				if attempt == 0 && status.Code(err) == codes.Unauthenticated && s.OnOtherConn(p.LocalAddr) {
+				if attempt == 0 && status.Code(err) == codes.Unauthenticated && s.OnOtherConn(p.AuthInfo) {
 					c.InvalidateIf(s)
 					continue
 				}
@@ -246,8 +249,11 @@ func streamServer(s *handshake.Server, codec *bodyCodec) grpc.StreamServerInterc
 }
 
 func authenticate(ctx context.Context, s *handshake.Server, method string, bodyHash []byte) (*handshake.Caller, bool) {
-	md, _ := metadata.FromIncomingContext(ctx)
-	sid, seq, tag := one(md, MDSID), one(md, MDSeq), one(md, MDTag)
+	// ValueFromIncomingContext reads one key without copying the whole
+	// metadata map, unlike FromIncomingContext.
+	sid := single(metadata.ValueFromIncomingContext(ctx, MDSID))
+	seq := single(metadata.ValueFromIncomingContext(ctx, MDSeq))
+	tag := single(metadata.ValueFromIncomingContext(ctx, MDTag))
 	if sid == nil || seq == nil || tag == nil {
 		return nil, false
 	}
@@ -255,8 +261,9 @@ func authenticate(ctx context.Context, s *handshake.Server, method string, bodyH
 }
 
 // one returns the single value of key, or nil if it is absent or repeated.
-func one(md metadata.MD, key string) []byte {
-	v := md.Get(key)
+func one(md metadata.MD, key string) []byte { return single(md.Get(key)) }
+
+func single(v []string) []byte {
 	if len(v) != 1 {
 		return nil
 	}

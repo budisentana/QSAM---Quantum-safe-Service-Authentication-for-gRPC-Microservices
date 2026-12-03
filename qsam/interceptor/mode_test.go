@@ -96,8 +96,8 @@ func TestBodyIsBound(t *testing.T) {
 		s.server.Health.SetServingStatus(svc, healthpb.HealthCheckResponse_SERVING)
 	}
 	ctx := ctxT(t)
-	cc := s.env.Dial(s.server.Addr, nil)
 	c := s.env.NewClient(s.a, handshake.ClientConfig{Mode: handshake.Mode{BodyBinding: true}})
+	cc := s.env.DialRaw(s.server.Addr, c)
 	sess, err := c.Session(ctx, cc)
 	if err != nil {
 		t.Fatal(err)
