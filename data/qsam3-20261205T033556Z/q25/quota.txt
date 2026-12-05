@@ -1,0 +1,2 @@
+ControlGroup=/system.slice/qsam3-server-q25-3985796.scope
+CPUQuotaPerSecUSec=250ms
