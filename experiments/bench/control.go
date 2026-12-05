@@ -148,6 +148,9 @@ func Env(extra map[string]any) map[string]any {
 		return ""
 	}
 	host, _ := os.Hostname()
+	// cgroup v2 path; cpu.max there is "max 100000" or "<quota> <period>"
+	// (e.g. under systemd-run -p CPUQuota=50%: "50000 100000").
+	cgroup := strings.TrimPrefix(read("/proc/self/cgroup"), "0::")
 	env := map[string]any{
 		"go_version":       runtime.Version(),
 		"goos_goarch":      runtime.GOOS + "/" + runtime.GOARCH,
@@ -160,6 +163,8 @@ func Env(extra map[string]any) map[string]any {
 		"kernel":           read("/proc/sys/kernel/osrelease"),
 		"hostname":         host,
 		"net_namespace":    netns(),
+		"cgroup":           cgroup,
+		"cgroup_cpu_max":   read("/sys/fs/cgroup" + cgroup + "/cpu.max"),
 		"loadavg_at_start": read("/proc/loadavg"),
 		"pid":              os.Getpid(),
 	}

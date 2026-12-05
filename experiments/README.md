@@ -52,6 +52,7 @@ scripts/netbench/build.sh                     # no sudo: binary + fixture in bui
 sudo scripts/netbench/netns.sh up             # namespaces and veth pair
 sudo scripts/netbench/split-run.sh -out data  # full run, no netem
 sudo scripts/netbench/qsam4.sh                # QSAM4 sweep (2.5 to 3 h)
+sudo scripts/netbench/qsam3.sh                # QSAM3 storms (45 to 60 min)
 sudo scripts/netbench/netns.sh down
 ```
 
@@ -75,6 +76,40 @@ That's 24 conditions, with one server process for the whole sweep.
 Results go to `data/qsam4-<ts>/rep<k>/d<D>ms_r<R>mbit_l<L>pct/<run-id>/`,
 with `netem.txt` (qdiscs and a ping) per condition;
 `python3 analysis/qsam4.py data/qsam4-<ts>` makes the tables.
+
+## QSAM3: reconnect storms under server CPU limits
+
+`scripts/netbench/qsam3.sh` runs `qsambench -storm` (B0, B1, B2, QSAM,
+QSAM-nocache) in the split setup, no netem, with the server restarted
+for each CPU quota in a transient scope,
+`systemd-run --scope -p CPUQuota=<q>%`:
+
+| Parameter | Values |
+| --- | --- |
+| server CPU quota | 25, 50, 100, 200 % (server pinned to 2 hardware threads, so 200 % is no limit) |
+| pods | 10, 50, 100, 200 |
+
+For each system and pod count, the client opens N pod connections and
+4 background clients (each on its own connection, sending 0 B unary
+RPCs back to back). Then, 1 warmup and 5 measured times: 5 s of quiet,
+close all N pod connections at once and reopen them concurrently. A pod
+is ready after its first successful RPC; failed attempts are retried
+after 100 ms, and a pod gives up 30 s after the storm started.
+
+Per storm (`storm.csv`): time until every pod is ready or has given up,
+ready-time p50/p99, pods ok / timed out / failed, background RPC count,
+errors, p50 and p99 for calls started during the storm and in the 5 s
+before it, and client and server CPU over the storm (server CPU includes
+the background RPCs it served). `storm_pods.csv.gz` has every pod's
+ready time. Results go to `data/qsam3-<ts>/q<Q>/<run-id>/`, with
+`quota.txt` (the scope's quota as systemd reports it) and `server.log`
+per quota; the server's `env.json` entry `server_env.cgroup_cpu_max`
+records the quota the server actually ran under.
+`python3 analysis/qsam3.py data/qsam3-<ts>` makes the tables.
+
+The client stays pinned to 2 hardware threads with no quota; the client
+CPU per storm in the tables shows when the client, not the server, is
+the limit.
 
 ## Systems
 

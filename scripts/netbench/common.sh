@@ -35,18 +35,25 @@ need_build() {
 	[ -x "$BIN" ] && [ -f "$FIXTURE" ] || die "missing $BIN or $FIXTURE: run scripts/netbench/build.sh (no sudo)"
 }
 
-# in_ns NS CPUS CMD...: run CMD in namespace NS as the invoking user,
-# pinned to CPUS. Only `ip netns exec` needs root; the command itself
-# runs unprivileged (ip, setpriv and taskset exec in turn, so the PID of
-# a backgrounded in_ns is the PID of CMD).
-in_ns() {
+# ns_argv NS CPUS CMD...: set NS_ARGV to the command line that runs CMD
+# in namespace NS as the invoking user, pinned to CPUS. Only `ip netns
+# exec` needs root; the command itself runs unprivileged (ip, setpriv and
+# taskset exec in turn, so the PID of a backgrounded NS_ARGV is the PID
+# of CMD).
+ns_argv() {
 	local ns=$1 cpus=$2
 	shift 2
 	local home
 	home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
-	ip netns exec "$ns" setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups \
-		env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin \
-		taskset -c "$cpus" "$@"
+	NS_ARGV=(ip netns exec "$ns" setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups
+		env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin
+		taskset -c "$cpus" "$@")
+}
+
+# in_ns NS CPUS CMD...: run CMD as ns_argv describes.
+in_ns() {
+	ns_argv "$@"
+	"${NS_ARGV[@]}"
 }
 
 # as_user CMD...: run CMD as the invoking user (outside any namespace).
@@ -56,14 +63,18 @@ as_user() {
 
 SERVER_PID=
 
-# start_server LOG: start the server in its namespace; stops on exit.
+# start_server LOG [WRAPPER...]: start the server in its namespace; stops
+# on exit. WRAPPER, if given, is a command that execs its arguments (e.g.
+# systemd-run --scope ... --), so SERVER_PID stays the server's PID.
 # LOG must not be in a sticky world-writable directory such as /tmp:
 # there fs.protected_regular stops root from opening a file another user
 # owns. The file is created as the invoking user first, so it stays theirs.
 start_server() {
 	local log=$1
+	shift
 	as_user touch "$log"
-	in_ns "$NS_SRV" "$SERVER_CPUS" "$BIN" -role server -fixture "$FIXTURE" -listen "$IP_SRV" >"$log" 2>&1 &
+	ns_argv "$NS_SRV" "$SERVER_CPUS" "$BIN" -role server -fixture "$FIXTURE" -listen "$IP_SRV"
+	"$@" "${NS_ARGV[@]}" >"$log" 2>&1 &
 	SERVER_PID=$!
 	trap stop_server EXIT
 }

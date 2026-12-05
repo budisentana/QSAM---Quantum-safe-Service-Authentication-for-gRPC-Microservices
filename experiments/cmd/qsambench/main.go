@@ -23,6 +23,10 @@
 //   - rpc: on an established connection, sequential call latency, bytes
 //     per call, and throughput and CPU per call with concurrent workers,
 //     for each payload size.
+//   - storm (-storm, instead of setup and rpc; QSAM3): N pod connections
+//     closed at once and reopened concurrently, with background clients
+//     calling throughout; time until all pods are ready, per-pod ready
+//     time, failures, background latency, and CPU per storm.
 //
 // Systems are interleaved within each repetition.
 package main
@@ -72,6 +76,14 @@ func main() {
 		portBase = flag.Int("port-base", 50100, "server: first system port")
 		ctlPort  = flag.Int("control-port", 50099, "control endpoint port")
 		label    = flag.String("label", "", "free-text label recorded in env.json (e.g. the netem condition)")
+
+		storm        = flag.Bool("storm", false, "run the reconnect-storm experiment (QSAM3) instead of setup and rpc")
+		stormPods    = flag.String("storm-pods", "10,50,100,200", "storm: pod counts")
+		stormN       = flag.Int("storm-n", 5, "storm: measured storms per system and pod count")
+		stormWarmup  = flag.Int("storm-warmup", 1, "storm: unmeasured storms before them")
+		stormGap     = flag.Duration("storm-gap", 5*time.Second, "storm: quiet time before each storm (the background baseline window)")
+		stormTimeout = flag.Duration("storm-timeout", 30*time.Second, "storm: per-pod timeout")
+		stormBG      = flag.Int("storm-bg", 4, "storm: background clients (0 B unary RPCs, back to back)")
 	)
 	flag.Parse()
 	if *genFx != "" {
@@ -96,14 +108,8 @@ func main() {
 		defer pprof.StopCPUProfile()
 	}
 
-	var sizes []int
-	for _, s := range strings.Split(*payloads, ",") {
-		n, err := strconv.Atoi(strings.TrimSpace(s))
-		if err != nil {
-			log.Fatalf("bad payload %q", s)
-		}
-		sizes = append(sizes, n)
-	}
+	sizes := ints(*payloads, "payload")
+	podCounts := ints(*stormPods, "pod count")
 
 	var fx *bench.Fixture
 	var err error
@@ -192,6 +198,58 @@ func main() {
 	writeEnv(dir, systems, extra)
 	log.Printf("run %s: %d systems, results in %s", runID, len(systems), dir)
 
+	if *storm {
+		cfg := bench.StormConfig{Storms: *stormN, Warmup: *stormWarmup, Gap: *stormGap, Timeout: *stormTimeout,
+			Background: *stormBG}
+		sum := newCSV(dir, "storm.csv", "system", "pods", "storm", "all_ready_ns", "ready_p50_ns", "ready_p99_ns",
+			"pods_ok", "pods_timeout", "pods_failed", "pod_errors",
+			"bg_base_n", "bg_base_errors", "bg_base_p50_ns", "bg_base_p99_ns",
+			"bg_storm_n", "bg_storm_errors", "bg_storm_p50_ns", "bg_storm_p99_ns",
+			"cpu_ns", "server_cpu_ns")
+		raw := newCSV(dir, "storm_pods.csv.gz", "system", "pods", "storm", "pod", "status", "ready_ns", "errors")
+		for _, n := range podCounts {
+			cfg.Pods = n
+			for _, s := range systems {
+				res, err := bench.Storm(s, addrs[s.Name], cfg, serverCPU)
+				if err != nil {
+					log.Fatal(err)
+				}
+				for _, r := range res {
+					var ready []int64
+					var ok, timeout, failed, errs int
+					for i, p := range r.Pods {
+						raw.row(s.Name, n, r.Storm, i, p.Status, p.ReadyNanos, p.Errors)
+						errs += p.Errors
+						switch p.Status {
+						case bench.PodOK:
+							ok++
+							ready = append(ready, p.ReadyNanos)
+						case bench.PodTimeout:
+							timeout++
+						default:
+							failed++
+						}
+					}
+					// Percentiles over ready pods only; pods_ok < pods means
+					// the rest did not become ready within the timeout.
+					p50, p99 := bench.Percentile(ready, 50), bench.Percentile(ready, 99)
+					sum.row(s.Name, n, r.Storm, r.AllReadyNanos, p50, p99, ok, timeout, failed, errs,
+						r.Baseline.N, r.Baseline.Errors, r.Baseline.P50, r.Baseline.P99,
+						r.During.N, r.During.Errors, r.During.P50, r.During.P99,
+						r.CPU.Process.Nanoseconds(), serverCol(serverCPU, r.CPU.Server))
+					log.Printf("storm %-13s pods %3d #%d: all ready %8.1f ms  p50 %7.1f ms  p99 %7.1f ms  ok %d/%d  bg p99 %6.0f -> %6.0f us (n %d)  cpu %6.1f ms  server %6.1f ms",
+						s.Name, n, r.Storm, ms(r.AllReadyNanos), ms(p50), ms(p99), ok, n,
+						us(r.Baseline.P99), us(r.During.P99), r.During.N,
+						ms(r.CPU.Process.Nanoseconds()), ms(r.CPU.Server.Nanoseconds()))
+				}
+			}
+		}
+		raw.close()
+		sum.close()
+		log.Printf("done: %s", dir)
+		return
+	}
+
 	if !contains(*skip, "setup") {
 		raw := newCSV(dir, "setup.csv", "system", "rep", "i", "nanos", "bytes_sent", "bytes_recv")
 		cpu := newCSV(dir, "setup_cpu.csv", "system", "rep", "cpu_ns_per_setup", "server_cpu_ns_per_setup")
@@ -257,6 +315,19 @@ func serverCol(serverCPU bench.CPUFunc, d time.Duration) string {
 		return ""
 	}
 	return strconv.FormatInt(d.Nanoseconds(), 10)
+}
+
+// ints parses a comma-separated list of integers.
+func ints(list, what string) []int {
+	var out []int
+	for _, s := range strings.Split(list, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil {
+			log.Fatalf("bad %s %q", what, s)
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 func ms(ns int64) float64 { return float64(ns) / 1e6 }
