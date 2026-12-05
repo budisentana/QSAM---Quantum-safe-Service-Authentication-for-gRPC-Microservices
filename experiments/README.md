@@ -82,7 +82,9 @@ with `netem.txt` (qdiscs and a ping) per condition;
 `scripts/netbench/qsam3.sh` runs `qsambench -storm` (B0, B1, B2, QSAM,
 QSAM-nocache) in the split setup, no netem, with the server restarted
 for each CPU quota in a transient scope,
-`systemd-run --scope -p CPUQuota=<q>%`:
+`systemd-run --scope -p CPUQuota=<q>% -p CPUQuotaPeriodSec=10ms` (a
+10 ms period instead of the default 100 ms, so throttling stalls are
+short; `QUOTA_PERIOD` overrides it):
 
 | Parameter | Values |
 | --- | --- |
@@ -99,12 +101,18 @@ after 100 ms, and a pod gives up 30 s after the storm started.
 Per storm (`storm.csv`): time until every pod is ready or has given up,
 ready-time p50/p99, pods ok / timed out / failed, background RPC count,
 errors, p50 and p99 for calls started during the storm and in the 5 s
-before it, and client and server CPU over the storm (server CPU includes
+before it (the tables compare these for B1, QSAM and QSAM-nocache only,
+as storm / baseline ratios), and client and server CPU over the storm (server CPU includes
 the background RPCs it served). `storm_pods.csv.gz` has every pod's
 ready time. Results go to `data/qsam3-<ts>/q<Q>/<run-id>/`, with
-`quota.txt` (the scope's quota as systemd reports it) and `server.log`
-per quota; the server's `env.json` entry `server_env.cgroup_cpu_max`
-records the quota the server actually ran under.
+`quota.txt` (the scope's quota and period as systemd reports them, and
+its cgroup `cpu.max`) and `server.log` per quota. The server's
+`env.json` entry `server_env.cgroup_cpu_max` records the quota the
+server actually ran under; the script reads it inside the scope before
+`ip netns exec`, whose fresh `/sys` hides `/sys/fs/cgroup` from the
+server, and passes it with `-cgroup-cpu-max`. (In runs before this
+change, such as `data/qsam3-20261205T033556Z`, it is empty; that run's
+`quota.txt` has the quota.)
 `python3 analysis/qsam3.py data/qsam3-<ts>` makes the tables.
 
 The client stays pinned to 2 hardware threads with no quota; the client

@@ -42,7 +42,7 @@ func TestSplitRoles(t *testing.T) {
 	cliSystems := loaded.Systems(DefaultVariants())
 	ctl := freePort(t)
 	base := freePort(t) // the following ports are assumed free too
-	stop, err := Serve(srvSystems, "127.0.0.1", base, ctl)
+	stop, err := Serve(srvSystems, "127.0.0.1", base, ctl, nil)
 	if err != nil {
 		t.Skipf("ports not free: %v", err)
 	}

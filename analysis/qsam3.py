@@ -14,9 +14,10 @@ not in the files):
   - pod ready time: p50 and p99 over all pods of all storms, pooled;
     pods not ready within the timeout count as infinitely slow;
   - pods not ready: timed out or failed, summed over storms;
-  - background RPCs: medians over storms of each window's p50 and p99,
-    for calls started in the quiet window before the storm (baseline)
-    and during the storm;
+  - background RPCs (B1, QSAM and QSAM-nocache only): medians over
+    storms of each window's p50 and p99, for calls started in the quiet
+    window before the storm (baseline) and during the storm, and their
+    ratio (storm / baseline);
   - CPU: median over storms of the CPU used during a storm, per storm
     and divided by the pod count (server CPU includes the background
     RPCs it served during the storm).
@@ -36,6 +37,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from summarize import order, pct  # noqa: E402
 
 QUOTA = re.compile(r"^q(\d+)$")
+# Systems whose background RPCs are compared across the storm.
+BG_SYSTEMS = ["B1", "QSAM", "QSAM-nocache"]
 
 
 def read_csv(path):
@@ -119,7 +122,8 @@ def main():
     def bg(p):
         def f(x, q, n, s):
             b, d = med(x, f"bg_base_p{p}_ns"), med(x, f"bg_storm_p{p}_ns")
-            return f"{b / 1e3:.0f} → {d / 1e3:.0f}"
+            ratio = f"{d / b:.1f}×" if b else "–"
+            return f"{ratio} ({b / 1e3:.0f} → {d / 1e3:.0f})"
         return f
 
     def bg_n(x, q, n, s):
@@ -162,14 +166,18 @@ def main():
                    "reach this percentile.")
     lines += table("Pods not ready (timed out or failed) / pods", rows, systems, cell(not_ready),
                    "Summed over storms; \"err\": failed RPC attempts, each retried after 100 ms.")
-    lines += table("Background RPC p50 (µs): baseline → during storm", rows, systems, cell(bg(50)))
-    lines += table("Background RPC p99 (µs): baseline → during storm", rows, systems, cell(bg(99)),
-                   "Medians over storms of each window's percentile. Baseline: calls started in the "
-                   "quiet window before the storm; during: calls started between the storm's start "
-                   "and the last pod being done.")
-    lines += table("Background calls during a storm", rows, systems, cell(bg_n),
-                   "Median over storms of the calls started in the storm window; with few calls, "
-                   "the storm-window p99 is close to the maximum.")
+    bg_systems = [s for s in BG_SYSTEMS if s in systems]
+    bg_note = "Background-RPC comparisons use B1, QSAM and QSAM-nocache only. "
+    lines += table("Background RPC p50: storm / baseline (µs baseline → storm)", rows, bg_systems,
+                   cell(bg(50)), bg_note.strip())
+    lines += table("Background RPC p99: storm / baseline (µs baseline → storm)", rows, bg_systems,
+                   cell(bg(99)), bg_note +
+                   "Ratio of the medians over storms of each window's percentile. Baseline: calls "
+                   "started in the quiet window before the storm; storm: calls started between the "
+                   "storm's start and the last pod being done.")
+    lines += table("Background calls during a storm", rows, bg_systems, cell(bg_n),
+                   bg_note + "Median over storms of the calls started in the storm window; with "
+                   "few calls, the storm-window p99 is close to the maximum.")
     lines += table("Server CPU per storm, ms (per pod)", rows, systems, cell(cpu("server_cpu_ns")),
                    "Median over storms; includes closing the old connections and serving the "
                    "background RPCs during the storm.")

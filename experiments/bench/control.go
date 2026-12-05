@@ -49,16 +49,16 @@ type CPUFunc func() (time.Duration, error)
 
 // Serve starts every system on host:basePort, host:basePort+1, ... and a
 // control endpoint on host:controlPort with /info (systems, ports and the
-// server's environment) and /cpu (the server process's CPU time). It
-// returns a function that stops everything.
-func Serve(systems []System, host string, basePort, controlPort int) (func(), error) {
+// server's environment, with env added) and /cpu (the server process's
+// CPU time). It returns a function that stops everything.
+func Serve(systems []System, host string, basePort, controlPort int, env map[string]any) (func(), error) {
 	var stops []func()
 	stopAll := func() {
 		for _, s := range stops {
 			s()
 		}
 	}
-	info := ServerInfo{Env: Env(nil)}
+	info := ServerInfo{Env: Env(env)}
 	for i, sys := range systems {
 		port := basePort + i
 		srv, err := StartOn(sys, net.JoinHostPort(host, strconv.Itoa(port)))
@@ -149,7 +149,9 @@ func Env(extra map[string]any) map[string]any {
 	}
 	host, _ := os.Hostname()
 	// cgroup v2 path; cpu.max there is "max 100000" or "<quota> <period>"
-	// (e.g. under systemd-run -p CPUQuota=50%: "50000 100000").
+	// (e.g. under systemd-run -p CPUQuota=50%: "50000 100000"). Empty
+	// after `ip netns exec`, which mounts a fresh /sys without the cgroup
+	// filesystem; the server then gets it with -cgroup-cpu-max.
 	cgroup := strings.TrimPrefix(read("/proc/self/cgroup"), "0::")
 	env := map[string]any{
 		"go_version":       runtime.Version(),

@@ -76,6 +76,7 @@ func main() {
 		portBase = flag.Int("port-base", 50100, "server: first system port")
 		ctlPort  = flag.Int("control-port", 50099, "control endpoint port")
 		label    = flag.String("label", "", "free-text label recorded in env.json (e.g. the netem condition)")
+		cpuMax   = flag.String("cgroup-cpu-max", "", "server: its cgroup's cpu.max, read before entering the network namespace (ip netns exec hides /sys/fs/cgroup); recorded as cgroup_cpu_max")
 
 		storm        = flag.Bool("storm", false, "run the reconnect-storm experiment (QSAM3) instead of setup and rpc")
 		stormPods    = flag.String("storm-pods", "10,50,100,200", "storm: pod counts")
@@ -127,7 +128,11 @@ func main() {
 	all := fx.Systems(bench.DefaultVariants())
 
 	if *role == "server" {
-		stop, err := bench.Serve(all, *listen, *portBase, *ctlPort)
+		var env map[string]any
+		if *cpuMax != "" {
+			env = map[string]any{"cgroup_cpu_max": *cpuMax}
+		}
+		stop, err := bench.Serve(all, *listen, *portBase, *ctlPort, env)
 		if err != nil {
 			log.Fatal(err)
 		}
