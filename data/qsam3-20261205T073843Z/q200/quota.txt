@@ -1,0 +1,4 @@
+ControlGroup=/system.slice/qsam3-server-q200-3992780.scope
+CPUQuotaPerSecUSec=2s
+CPUQuotaPeriodUSec=10ms
+cpu.max=20000 10000
