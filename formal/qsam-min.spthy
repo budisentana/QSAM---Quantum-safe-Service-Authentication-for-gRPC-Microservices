@@ -1,0 +1,60 @@
+theory QSAMmin
+begin
+
+/* Minimal QSAM handshake: honest parties only, no compromise rules,
+   no adversary TLS endpoints, no RPC. Key schedule exactly as in
+   qsam.spthy (nested kdf over a hashed transcript). Diagnostic only:
+   if `executable` proves here but not in qsam.spthy, the cost is in
+   the features this file leaves out. */
+
+builtins: hashing
+functions: kempk/1, encap/2, decap/2, kdf/2, mac/2
+equations: decap(encap(r, kempk(k)), k) = r
+
+rule Enrol:
+  [ Fr(~dk) ]
+  --[ Enrolled($S) ]->
+  [ !Ltk($S, ~dk), !Cred($S, kempk(~dk)), Out(kempk(~dk)) ]
+
+rule Tls_Honest:
+  [ Fr(~x) ]
+  --[ TlsHonest(~x) ]->
+  [ TlsClientEnd(~x), TlsServerEnd(~x) ]
+
+rule A_1:
+  [ !Ltk($A, ~dkA), !Cred($A, kempk(~dkA)), !Cred($B, ekB)
+  , TlsClientEnd(~x), Fr(~rb), Fr(~na) ]
+  --[ StartA($A, $B) ]->
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
+  , Out(<$A, encap(~rb, ekB), ~na>) ]
+
+rule B_1:
+  let ctB   = encap(rb, kempk(~dkB))
+      ctA   = encap(~ra, ekA)
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, na, ~nb>)
+      prk   = kdf(~x, <rb, ~ra>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+      sid   = kdf(prk, <'qsam_sid', th>)
+  in
+  [ !Ltk($B, ~dkB), !Cred($B, kempk(~dkB)), !Cred($A, ekA)
+  , In(<$A, ctB, na>), TlsServerEnd(~x), Fr(~ra), Fr(~nb) ]
+  --[ RunningB($B, $A, th) ]->
+  [ Out(<ctA, ~nb, sid, mac(kconf, <'B', th>)>) ]
+
+rule A_2:
+  let ctB   = encap(~rb, ekB)
+      ctA   = encap(ra, kempk(~dkA))
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, ~na, nb>)
+      prk   = kdf(~x, <~rb, ra>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+  in
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
+  , In(<ctA, nb, sidr, mac(kconf, <'B', th>)>) ]
+  --[ CommitA($A, $B, th) ]->
+  [ ]
+
+lemma executable:
+  exists-trace
+  "Ex A B th #i #j. RunningB(B, A, th) @ #i & CommitA(A, B, th) @ #j & not (A = B)"
+
+end
