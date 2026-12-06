@@ -1,0 +1,45 @@
+goos: linux
+goarch: amd64
+pkg: github.com/budisentana/qsam/experiments/micro
+cpu: 12th Gen Intel(R) Core(TM) i3-12100
+BenchmarkIssuerSign/ML-DSA-44         	    4258	    622234 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerSign/ML-DSA-44         	    4239	    611596 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerSign/ML-DSA-44         	    3469	    626405 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerSign/ML-DSA-44         	    3844	    610897 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerSign/ML-DSA-44         	    3841	    606093 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerSign/ML-DSA-65         	    2452	    981608 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerSign/ML-DSA-65         	    2086	    990704 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerSign/ML-DSA-65         	    2361	   1018529 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerSign/ML-DSA-65         	    2310	    988233 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerSign/ML-DSA-65         	    2398	    983048 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerSign/ML-DSA-87         	    2388	   1148947 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerSign/ML-DSA-87         	    2113	   1106994 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerSign/ML-DSA-87         	    2085	   1106704 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerSign/ML-DSA-87         	    2253	   1122398 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerSign/ML-DSA-87         	    2192	   1118566 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerSign/Ed25519           	   59527	     40105 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerSign/Ed25519           	   59559	     40073 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerSign/Ed25519           	   59689	     40024 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerSign/Ed25519           	   59610	     40053 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerSign/Ed25519           	   59587	     40121 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-44       	   13498	    177752 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-44       	   13491	    177799 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-44       	   13513	    177562 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-44       	   13452	    178404 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-44       	   13486	    177864 ns/op	      3699 cred-bytes	      1312 issuer-pk-bytes	      2420 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-65       	    8347	    280173 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-65       	    7921	    280043 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-65       	    7900	    279722 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-65       	    7881	    280612 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-65       	    8014	    279942 ns/op	      4588 cred-bytes	      1952 issuer-pk-bytes	      3309 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-87       	    5083	    451728 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-87       	    5036	    451538 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-87       	    5168	    451552 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-87       	    5084	    452318 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerVerify/ML-DSA-87       	    5131	    452322 ns/op	      5906 cred-bytes	      2592 issuer-pk-bytes	      4627 sig-bytes
+BenchmarkIssuerVerify/Ed25519         	   30056	     79412 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerVerify/Ed25519         	   30211	     79198 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerVerify/Ed25519         	   30301	     78912 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerVerify/Ed25519         	   30040	     79531 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+BenchmarkIssuerVerify/Ed25519         	   29916	     79860 ns/op	      1341 cred-bytes	        32.00 issuer-pk-bytes	        64.00 sig-bytes
+PASS

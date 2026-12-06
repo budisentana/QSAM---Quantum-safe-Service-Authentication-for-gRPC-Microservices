@@ -1,0 +1,20 @@
+commit d620dc08683ef6123ce072280ffcfba547f6925f
+uncommitted changes (tracked files):
+tree HEAD:qsam/handshake 434cd412e2aa028b931f0011e70924c8d5f10849
+tree HEAD:qsam/interceptor 31ee5ce804b1373e46915aef17db3bb9f5218e39
+tree HEAD:qsam/credential a9508504ef9f33e5760970b1f34ec0db273f76cc
+diff --stat 9484454..HEAD -- qsam/handshake qsam/interceptor (empty: unchanged):
+tests (build/bench.test, run in experiments/bench):
+=== RUN   TestQSAM5SameCodePath
+=== RUN   TestQSAM5SameCodePath/ML-DSA-44
+=== RUN   TestQSAM5SameCodePath/ML-DSA-65
+=== RUN   TestQSAM5SameCodePath/ML-DSA-87
+=== RUN   TestQSAM5SameCodePath/Ed25519
+--- PASS: TestQSAM5SameCodePath (0.08s)
+    --- PASS: TestQSAM5SameCodePath/ML-DSA-44 (0.02s)
+    --- PASS: TestQSAM5SameCodePath/ML-DSA-65 (0.02s)
+    --- PASS: TestQSAM5SameCodePath/ML-DSA-87 (0.02s)
+    --- PASS: TestQSAM5SameCodePath/Ed25519 (0.01s)
+=== RUN   TestHandshakeIssuerAgnostic
+--- PASS: TestHandshakeIssuerAgnostic (0.00s)
+PASS
