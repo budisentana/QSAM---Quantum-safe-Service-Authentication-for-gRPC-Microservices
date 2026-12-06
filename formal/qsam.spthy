@@ -126,13 +126,12 @@ rule B_1:
       sid   = kdf(prk, <'qsam_sid', th>)
   in
   [ !Ltk($B, ~dkB)
-  , !Cred($B, ekB)
+  , !Cred($B, kempk(~dkB))
   , !Cred($A, ekA)                 // A's credential, checked
   , In(<$A, ctB, na>)
   , TlsServerEnd(~x)
   , Fr(~ra), Fr(~nb) ]
-  --[ Eq(ekB, kempk(~dkB))
-    , RunningB($B, $A, th)
+  --[ RunningB($B, $A, th)
     , SessionB($B, $A, th, sid, kc2s, ~x) ]->
   [ StB1($B, $A, th, sid, kc2s)
   , Out(<ctA, ~nb, sid, mac(kconf, <'B', th>)>) ]
