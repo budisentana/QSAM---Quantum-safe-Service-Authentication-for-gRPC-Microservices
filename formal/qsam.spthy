@@ -48,9 +48,6 @@ builtins: hashing
 functions: kempk/1, encap/2, decap/2, kdf/2, mac/2
 equations: decap(encap(r, kempk(k)), k) = r
 
-restriction Equality:
-  "All x y #i. Eq(x, y) @ #i ==> x = y"
-
 // Section 5.3: the replay window accepts each sequence number once per
 // channel.
 restriction NoReplay:
@@ -197,7 +194,15 @@ lemma executable_rpc:
      & not (Ex S #r. LtkRev(S) @ #r)
      & not (Ex S #r. CredForged(S) @ #r)"
 
-// (1) Secrecy of the channel key.
+// (1) One channel key never arises under two TLS exporters.
+// Proved first so the later lemmas can use it.
+lemma tls_exporter_binding [reuse]:
+  "All A B th sid k x1 x2 #i #j.
+       SessionA(A, B, th, sid, k, x1) @ #i
+     & SessionB(B, A, th, sid, k, x2) @ #j
+   ==> x1 = x2"
+
+// (2) Secrecy of the channel key.
 lemma secrecy_channel_key:
   "All A B th sid k x #i.
        SessionA(A, B, th, sid, k, x) @ #i
@@ -207,7 +212,7 @@ lemma secrecy_channel_key:
      & not (Ex #r. CredForged(B) @ #r)
    ==> not (Ex #j. K(k) @ #j)"
 
-// (2) A authenticates B: injective agreement on the transcript.
+// (3) A authenticates B: injective agreement on the transcript.
 lemma injective_agreement_B_to_A:
   "All A B th #i.
        CommitA(A, B, th) @ #i
@@ -216,33 +221,26 @@ lemma injective_agreement_B_to_A:
        | (Ex #r. LtkRev(B) @ #r)
        | (Ex #r. CredForged(B) @ #r) )"
 
-// (3) B authenticates A. Agreement is non-injective by construction:
+// (4) B authenticates A. Agreement is non-injective by construction:
 // B commits once per accepted call, so many commits share a
 // transcript. Replay is excluded by the NoReplay restriction (the
-// sequence window) together with lemma (4).
-lemma injective_agreement_A_to_B:
+// sequence window) together with lemma (5).
+lemma injective_agreement_A_to_B [use_induction]:
   "All A B th #i.
        CommitB(B, A, th) @ #i
    ==> ( (Ex #j. RunningA(A, B, th) @ #j & #j < #i)
        | (Ex #r. LtkRev(A) @ #r)
        | (Ex #r. CredForged(A) @ #r) )"
 
-// (4) Channel binding: a tag B accepts was sent by A in the same
+// (5) Channel binding: a tag B accepts was sent by A in the same
 // session, for the same method and sequence number.
-lemma channel_binding:
+lemma channel_binding [use_induction]:
   "All A B th sid q m #i.
        AcceptRpc(B, A, th, sid, q, m) @ #i
      & not (Ex #r. LtkRev(A) @ #r)
      & not (Ex #r. LtkRev(B) @ #r)
      & not (Ex S #r. CredForged(S) @ #r)
    ==> Ex #j. SendRpc(A, B, th, sid, q, m) @ #j & #j < #i"
-
-// (5) One channel key never arises under two TLS exporters.
-lemma tls_exporter_binding [reuse]:
-  "All A B th sid k x1 x2 #i #j.
-       SessionA(A, B, th, sid, k, x1) @ #i
-     & SessionB(B, A, th, sid, k, x2) @ #j
-   ==> x1 = x2"
 
 /*
   Key-compromise impersonation (spec Section 9) is deliberately not

@@ -22,7 +22,7 @@ TMO=${TMO:-1200}
 RTSOPTS=${RTSOPTS:-"-N1 -M3500M"}
 read -r -a RTS <<< "+RTS $RTSOPTS -RTS"
 OUT=formal/qsam-proof.txt
-DEFAULT="executable executable_rpc tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
+DEFAULT="executable tls_exporter_binding executable_rpc secrecy_channel_key injective_agreement_B_to_A channel_binding injective_agreement_A_to_B"
 LEMMAS=${*:-$DEFAULT}
 
 command -v tamarin-prover >/dev/null || {
