@@ -24,7 +24,8 @@ begin
   demonstrates empirically for ML-DSA-44/65/87 and Ed25519, and for a
   threshold issuer such as QTIM. A compromised or dishonest issuer is
   modelled by Cred_Forged, which lets the adversary bind any identity
-  to a key of its choosing.
+  to any encapsulation key already in circulation -- including an
+  honest party's, which is the unknown-key-share case.
 
   TLS: a session contributes one thing, a fresh exporter secret shared
   by its two endpoints (RFC 8446 Section 7.5). The model grants TLS no
@@ -64,12 +65,14 @@ rule Enrol:
   --[ Enrolled($S, kempk(~dk)) ]->
   [ !Ltk($S, ~dk), !Cred($S, kempk(~dk)), Out(kempk(~dk)) ]
 
-// A dishonest or compromised issuer binds an identity to a key the
-// adversary chose.
+// A dishonest or compromised issuer binds an identity to an
+// encapsulation key of the adversary's choosing. The key must be
+// well formed; it need not be one the adversary holds the private
+// part of, so binding one identity to another's key is included.
 rule Cred_Forged:
-  [ In(ek) ]
+  [ In(kempk(sk)) ]
   --[ CredForged($S) ]->
-  [ !Cred($S, ek) ]
+  [ !Cred($S, kempk(sk)) ]
 
 rule Reveal_Ltk:
   [ !Ltk($S, ~dk) ]

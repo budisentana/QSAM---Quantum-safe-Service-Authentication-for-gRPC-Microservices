@@ -26,9 +26,9 @@ rule Enrol:
 
 #ifdef FORGE
 rule Cred_Forged:
-  [ In(ek) ]
+  [ In(kempk(sk)) ]
   --[ CredForged($S) ]->
-  [ !Cred($S, ek) ]
+  [ !Cred($S, kempk(sk)) ]
 #endif
 
 #ifdef REVEAL
