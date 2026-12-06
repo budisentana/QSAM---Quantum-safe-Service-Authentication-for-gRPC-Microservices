@@ -1,0 +1,8 @@
+2026-12-05T21:37:26Z
+qdisc netem 85ca: root refcnt 9 limit 100000 delay 50ms loss 1% rate 1Mbit seed 14256553953180788942
+qdisc netem 85cb: root refcnt 9 limit 100000 delay 50ms loss 1% rate 1Mbit seed 17963348490098896349
+PING 10.77.0.1 (10.77.0.1) 56(84) bytes of data.
+
+--- 10.77.0.1 ping statistics ---
+5 packets transmitted, 5 received, 0% packet loss, time 801ms
+rtt min/avg/max/mdev = 101.730/101.901/101.967/0.086 ms

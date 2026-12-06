@@ -1,0 +1,6 @@
+system,rep,cpu_ns_per_setup,server_cpu_ns_per_setup
+B0,1,1908633,1832900
+B1,1,4094866,3881766
+B2,1,4540233,4618300
+QSAM,1,4298833,4291733
+QSAM-fetch,1,4970866,4681933
