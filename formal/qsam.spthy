@@ -117,7 +117,7 @@ rule A_1:
 
 // B opens ct_B, encapsulates back to A, and returns key confirmation.
 rule B_1:
-  let ctB   = encap(rb, ekB)       // matched: only dk_B opens it
+  let ctB   = encap(rb, kempk(~dkB))       // matched: only dk_B opens it
       ctA   = encap(~ra, ekA)
       th    = h(<'qsam_th', $A, $B, ctB, ctA, na, ~nb>)
       prk   = kdf(~x, <rb, ~ra>)
