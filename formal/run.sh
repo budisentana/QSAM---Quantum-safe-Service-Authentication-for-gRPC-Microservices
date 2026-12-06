@@ -34,10 +34,14 @@ fi
 for L in $LEMMAS; do
   printf '=== %-32s ' "$L"
   s=$(date +%s)
-  { echo "=== $L"; "${CAP[@]}" timeout "$TMO" tamarin-prover --prove="$L" formal/qsam.spthy 2>&1; } >> "$OUT"
+  tmp=$(mktemp)
+  "${CAP[@]}" timeout "$TMO" tamarin-prover --prove="$L" formal/qsam.spthy > "$tmp" 2>&1
   rc=$?
   d=$(( $(date +%s) - s ))
-  line=$(grep -E "^ +$L \(" "$OUT" | tail -1 | sed 's/^ *//')
+  # only this run's summary, never an earlier one
+  line=$(grep -E "^ +$L \(" "$tmp" | tail -1 | sed 's/^ *//')
+  { echo "=== $L (rc=$rc, ${d}s)"; cat "$tmp"; } >> "$OUT"
+  rm -f "$tmp"
   case $rc in
     124) echo "${d}s  TIMEOUT (${TMO}s)" ;;
     137) echo "${d}s  OUT OF MEMORY (${MEM})" ;;
