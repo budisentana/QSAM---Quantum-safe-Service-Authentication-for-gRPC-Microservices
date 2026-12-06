@@ -1,0 +1,114 @@
+theory QSAMladder
+begin
+
+/* Diagnostic ladder. The same handshake as qsam-min.spthy, with each
+   extra feature behind a preprocessor flag, so the cost of each can be
+   measured on its own:
+
+     -D=ADVTLS   adversary as one endpoint of a TLS session
+     -D=REVEAL   long-term decapsulation key reveal
+     -D=FORGE    forged credentials (dishonest or compromised issuer)
+     -D=RPC      the per-RPC tag rules
+
+   Run with formal/ladder.sh. */
+
+builtins: hashing
+functions: kempk/1, encap/2, decap/2, kdf/2, mac/2
+equations: decap(encap(r, kempk(k)), k) = r
+
+restriction NoReplay:
+  "All s q #i #j. SeqUsed(s, q) @ #i & SeqUsed(s, q) @ #j ==> #i = #j"
+
+rule Enrol:
+  [ Fr(~dk) ]
+  --[ Enrolled($S) ]->
+  [ !Ltk($S, ~dk), !Cred($S, kempk(~dk)), Out(kempk(~dk)) ]
+
+#ifdef FORGE
+rule Cred_Forged:
+  [ In(ek) ]
+  --[ CredForged($S) ]->
+  [ !Cred($S, ek) ]
+#endif
+
+#ifdef REVEAL
+rule Reveal_Ltk:
+  [ !Ltk($S, ~dk) ]
+  --[ LtkRev($S) ]->
+  [ Out(~dk) ]
+#endif
+
+rule Tls_Honest:
+  [ Fr(~x) ]
+  --[ TlsHonest(~x) ]->
+  [ TlsClientEnd(~x), TlsServerEnd(~x) ]
+
+#ifdef ADVTLS
+rule Tls_Adv_Client:
+  [ Fr(~x) ]
+  --[ TlsAdv(~x) ]->
+  [ TlsServerEnd(~x), Out(~x) ]
+
+rule Tls_Adv_Server:
+  [ Fr(~x) ]
+  --[ TlsAdv(~x) ]->
+  [ TlsClientEnd(~x), Out(~x) ]
+#endif
+
+rule A_1:
+  [ !Ltk($A, ~dkA), !Cred($A, kempk(~dkA)), !Cred($B, ekB)
+  , TlsClientEnd(~x), Fr(~rb), Fr(~na) ]
+  --[ StartA($A, $B) ]->
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
+  , Out(<$A, encap(~rb, ekB), ~na>) ]
+
+rule B_1:
+  let ctB   = encap(rb, kempk(~dkB))
+      ctA   = encap(~ra, ekA)
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, na, ~nb>)
+      prk   = kdf(~x, <rb, ~ra>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+      kc2s  = kdf(prk, <'qsam_c2s', th>)
+      sid   = kdf(prk, <'qsam_sid', th>)
+  in
+  [ !Ltk($B, ~dkB), !Cred($B, kempk(~dkB)), !Cred($A, ekA)
+  , In(<$A, ctB, na>), TlsServerEnd(~x), Fr(~ra), Fr(~nb) ]
+  --[ RunningB($B, $A, th) ]->
+  [ StB1($B, $A, th, sid, kc2s)
+  , Out(<ctA, ~nb, sid, mac(kconf, <'B', th>)>) ]
+
+rule A_2:
+  let ctB   = encap(~rb, ekB)
+      ctA   = encap(ra, kempk(~dkA))
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, ~na, nb>)
+      prk   = kdf(~x, <~rb, ra>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+      kc2s  = kdf(prk, <'qsam_c2s', th>)
+      sid   = kdf(prk, <'qsam_sid', th>)
+  in
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
+  , In(<ctA, nb, sidr, mac(kconf, <'B', th>)>) ]
+  --[ CommitA($A, $B, th) ]->
+  [ StA2($A, $B, th, sid, kc2s) ]
+
+#ifdef RPC
+rule A_Rpc:
+  [ StA2($A, $B, th, sid, kc2s), In(<$q, $method>) ]
+  --[ SendRpc($A, $B, th, sid, $q, $method) ]->
+  [ StA2($A, $B, th, sid, kc2s)
+  , Out(<sid, $q, $method, mac(kc2s, <'qsam_rpc', sid, $q, $method>)>) ]
+
+rule B_Rpc:
+  [ StB1($B, $A, th, sid, kc2s)
+  , In(<sid, q, method, mac(kc2s, <'qsam_rpc', sid, q, method>)>) ]
+  --[ SeqUsed(sid, q)
+    , AcceptRpc($B, $A, th, sid, q, method)
+    , CommitB($B, $A, th) ]->
+  [ StB1($B, $A, th, sid, kc2s) ]
+#endif
+
+lemma executable:
+  exists-trace
+  "Ex A B th #i #j. RunningB(B, A, th) @ #i & CommitA(A, B, th) @ #j & not (A = B)"
+
+end
