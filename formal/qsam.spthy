@@ -109,6 +109,22 @@ rule Tls_Adv_Is_Server:
 /* Channel handshake (spec Section 4)                                  */
 /* ------------------------------------------------------------------ */
 
+/*
+  Two modelling choices keep the search tractable.
+
+  Honest parties pattern-match the ciphertext they receive rather than
+  applying decap to an adversary-chosen term. In this symbolic theory
+  the two are equivalent: the only term that decapsulates under dk is
+  encap(r, kempk(dk)). decap stays declared, so a compromised party's
+  key still lets the adversary decapsulate.
+
+  The transcript hashes the identities, both ciphertexts and both
+  nonces. The credentials themselves are left out: each ciphertext
+  already contains the peer's encapsulation key as a subterm, and under
+  an honest issuer the signature is determined by the identity and that
+  key.
+*/
+
 // A -> B : cred_A, ct_B, nonce_A
 rule A_1:
   let ekA   = kempk(~dkA)
@@ -124,20 +140,19 @@ rule A_1:
   , Fr(~rb), Fr(~na) ]
   --[ Eq(verify(sigB, <'qsam_cred', $B, ekB>, pkI), true)
     , StartA($A, $B, ~x) ]->
-  [ StA1($A, $B, $I, ~dkA, credA, credB, ekB, ~x, ~rb, ~na)
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
   , Out(<credA, ctB, ~na>) ]
 
-// B receives the request, decapsulates, encapsulates back to A, and
-// returns its key confirmation.
+// B decapsulates, encapsulates back to A, and returns its key
+// confirmation.
 rule B_1:
   let ekB   = kempk(~dkB)
       credB = <$B, ekB, sigB>
       credA = <$A, ekA, sigA>
-      ssB   = decap(ctB, ~dkB)
+      ctB   = encap(rb, ekB)       // matched: only dk_B could open it
       ctA   = encap(~ra, ekA)
-      ssA   = ~ra
-      th    = h(<'qsam_th', credA, credB, ctB, ctA, na, ~nb>)
-      prk   = kdf(~x, <ssB, ssA>)
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, na, ~nb>)
+      prk   = kdf(~x, <rb, ~ra>)
       kconf = kdf(prk, <'qsam_conf', th>)
       kc2s  = kdf(prk, <'qsam_c2s', th>)
       sid   = kdf(prk, <'qsam_sid', th>)
@@ -152,30 +167,28 @@ rule B_1:
   --[ Eq(verify(sigA, <'qsam_cred', $A, ekA>, pkI), true)
     , RunningB($B, $A, th)
     , SessionB($B, $A, th, sid, kc2s, ~x) ]->
-  [ StB1($B, $A, $I, th, sid, kc2s, ~x)
+  [ StB1($B, $A, th, sid, kc2s)
   , Out(<ctA, ~nb, sid, confB>) ]
 
-// A checks the key confirmation and completes the handshake. This is
-// where A authenticates B (explicit authentication).
+// A checks the key confirmation. This is where A authenticates B.
 rule A_2:
-  let ctB   = encap(~rb, ekB)
-      ssB   = ~rb
-      ssA   = decap(ctA, ~dkA)
-      th    = h(<'qsam_th', credA, credB, ctB, ctA, ~na, nb>)
-      prk   = kdf(~x, <ssB, ssA>)
+  let ekA   = kempk(~dkA)
+      ctB   = encap(~rb, ekB)
+      ctA   = encap(ra, ekA)       // matched: only dk_A could open it
+      th    = h(<'qsam_th', $A, $B, ctB, ctA, ~na, nb>)
+      prk   = kdf(~x, <~rb, ra>)
       kconf = kdf(prk, <'qsam_conf', th>)
       kc2s  = kdf(prk, <'qsam_c2s', th>)
       sid   = kdf(prk, <'qsam_sid', th>)
   in
-  [ StA1($A, $B, $I, ~dkA, credA, credB, ekB, ~x, ~rb, ~na)
+  [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
   , In(<ctA, nb, sidr, confB>) ]
   --[ Eq(sidr, sid)
     , Eq(confB, mac(kconf, <'B', th>))
     , CommitA($A, $B, th)
     , RunningA($A, $B, th)
-    , SessionA($A, $B, th, sid, kc2s, ~x)
-    , SecretKey(kc2s) ]->
-  [ StA2($A, $B, th, sid, kc2s, ~x) ]
+    , SessionA($A, $B, th, sid, kc2s, ~x) ]->
+  [ StA2($A, $B, th, sid, kc2s) ]
 
 /* ------------------------------------------------------------------ */
 /* Per-RPC authentication (spec Section 5)                             */
@@ -184,23 +197,22 @@ rule A_2:
 rule A_Rpc:
   let tag = mac(kc2s, <'qsam_rpc', sid, $q, $method>)
   in
-  [ StA2($A, $B, th, sid, kc2s, ~x)
+  [ StA2($A, $B, th, sid, kc2s)
   , In(<$q, $method>) ]
   --[ SendRpc($A, $B, th, sid, $q, $method) ]->
-  [ StA2($A, $B, th, sid, kc2s, ~x)
+  [ StA2($A, $B, th, sid, kc2s)
   , Out(<sid, $q, $method, tag>) ]
 
-// B accepts the call. Only the holder of A's decapsulation key can
-// derive kc2s, so this is where B authenticates A (implicit
-// authentication, confirmed by the first valid tag).
+// Only the holder of A's decapsulation key can derive kc2s, so the
+// first valid tag is where B authenticates A.
 rule B_Rpc:
-  [ StB1($B, $A, $I, th, sid, kc2s, ~x)
+  [ StB1($B, $A, th, sid, kc2s)
   , In(<sid, q, method, tag>) ]
   --[ Eq(tag, mac(kc2s, <'qsam_rpc', sid, q, method>))
     , SeqUsed(sid, q)
     , AcceptRpc($B, $A, th, sid, q, method)
     , CommitB($B, $A, th) ]->
-  [ StB1($B, $A, $I, th, sid, kc2s, ~x) ]
+  [ StB1($B, $A, th, sid, kc2s) ]
 
 /* ================================================================== */
 /* Lemmas                                                             */
@@ -258,7 +270,7 @@ lemma channel_binding:
 
 // (5) A session is bound to one TLS exporter: the same channel key
 // never arises in two sessions with different exporters.
-lemma tls_exporter_binding:
+lemma tls_exporter_binding [reuse]:
   "All A B th sid k x1 x2 #i #j.
        SessionA(A, B, th, sid, k, x1) @ #i
      & SessionB(B, A, th, sid, k, x2) @ #j

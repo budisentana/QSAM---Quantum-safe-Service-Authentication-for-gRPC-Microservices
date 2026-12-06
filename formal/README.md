@@ -63,7 +63,21 @@ Parse and well-formedness check only (seconds):
 tamarin-prover formal/qsam.spthy
 ```
 
-Prove everything in batch mode:
+Prove one lemma at a time, inside a memory cap. Tamarin can exhaust
+system memory and get killed by the OOM killer; `ulimit -v` makes it
+fail cleanly instead (the value is in kilobytes, so 4000000 is about
+4 GB -- set it well below total RAM).
+
+```
+( ulimit -v 4000000; tamarin-prover --prove=executable formal/qsam.spthy )
+```
+
+Work up in this order, cheapest first: `executable`,
+`tls_exporter_binding`, `secrecy_channel_key`, `channel_binding`,
+`injective_agreement_B_to_A`, `injective_agreement_A_to_B`.
+
+Proving all six in one run compounds their memory use and hides which
+lemma is responsible, so do that only once they pass individually:
 
 ```
 tamarin-prover --prove formal/qsam.spthy --output=formal/qsam.proof
