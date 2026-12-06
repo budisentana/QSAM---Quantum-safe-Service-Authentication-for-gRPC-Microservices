@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 
 MEM=${MEM:-4G}
 OUT=formal/qsam-proof.txt
-DEFAULT="executable tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
+DEFAULT="executable executable_rpc tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
 LEMMAS=${*:-$DEFAULT}
 
 command -v tamarin-prover >/dev/null || {

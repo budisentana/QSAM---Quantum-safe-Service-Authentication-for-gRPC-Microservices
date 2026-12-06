@@ -110,7 +110,6 @@ rule A_1:
   let ctB = encap(~rb, ekB)
   in
   [ !Ltk($A, ~dkA)
-  , !Cred($A, kempk(~dkA))
   , !Cred($B, ekB)                 // B's credential, from the registry
   , TlsClientEnd(~x)
   , Fr(~rb), Fr(~na) ]
@@ -129,7 +128,6 @@ rule B_1:
       sid   = kdf(prk, <'qsam_sid', th>)
   in
   [ !Ltk($B, ~dkB)
-  , !Cred($B, kempk(~dkB))
   , !Cred($A, ekA)                 // A's credential, checked
   , In(<$A, ctB, na>)
   , TlsServerEnd(~x)
@@ -182,6 +180,15 @@ rule B_Rpc:
 /* ================================================================== */
 
 lemma executable:
+  exists-trace
+  "Ex A B th #i #j.
+       RunningB(B, A, th) @ #i
+     & CommitA(A, B, th) @ #j
+     & not (A = B)
+     & not (Ex S #r. LtkRev(S) @ #r)
+     & not (Ex S #r. CredForged(S) @ #r)"
+
+lemma executable_rpc:
   exists-trace
   "Ex A B th sid q m #i #j.
        CommitA(A, B, th) @ #i

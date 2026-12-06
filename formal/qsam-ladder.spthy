@@ -56,7 +56,7 @@ rule Tls_Adv_Server:
 #endif
 
 rule A_1:
-  [ !Ltk($A, ~dkA), !Cred($A, kempk(~dkA)), !Cred($B, ekB)
+  [ !Ltk($A, ~dkA), !Cred($B, ekB)
   , TlsClientEnd(~x), Fr(~rb), Fr(~na) ]
   --[ StartA($A, $B) ]->
   [ StA1($A, $B, ~dkA, ekB, ~x, ~rb, ~na)
@@ -71,7 +71,7 @@ rule B_1:
       kc2s  = kdf(prk, <'qsam_c2s', th>)
       sid   = kdf(prk, <'qsam_sid', th>)
   in
-  [ !Ltk($B, ~dkB), !Cred($B, kempk(~dkB)), !Cred($A, ekA)
+  [ !Ltk($B, ~dkB), !Cred($A, ekA)
   , In(<$A, ctB, na>), TlsServerEnd(~x), Fr(~ra), Fr(~nb) ]
   --[ RunningB($B, $A, th) ]->
   [ StB1($B, $A, th, sid, kc2s)
