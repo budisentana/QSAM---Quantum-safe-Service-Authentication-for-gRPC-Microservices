@@ -4,7 +4,7 @@
 #
 #   bash formal/run.sh                 # all lemmas, cheapest first
 #   bash formal/run.sh executable      # just one
-#   MEM=3G bash formal/run.sh          # tighter cap
+#   MEM=3G TMO=600 bash formal/run.sh  # tighter cap, shorter timeout
 #
 # Tamarin can exhaust system memory; the cap makes it die cleanly
 # instead of taking the desktop down. ulimit -v does not work here:
@@ -14,6 +14,7 @@ export PATH="$HOME/bin:$PATH"
 cd "$(dirname "$0")/.."
 
 MEM=${MEM:-4G}
+TMO=${TMO:-1200}
 OUT=formal/qsam-proof.txt
 DEFAULT="executable executable_rpc tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
 LEMMAS=${*:-$DEFAULT}
@@ -33,12 +34,16 @@ fi
 for L in $LEMMAS; do
   printf '=== %-32s ' "$L"
   s=$(date +%s)
-  { echo "=== $L"; "${CAP[@]}" tamarin-prover --prove="$L" formal/qsam.spthy 2>&1; } >> "$OUT"
+  { echo "=== $L"; "${CAP[@]}" timeout "$TMO" tamarin-prover --prove="$L" formal/qsam.spthy 2>&1; } >> "$OUT"
   rc=$?
   d=$(( $(date +%s) - s ))
   line=$(grep -E "^ +$L \(" "$OUT" | tail -1 | sed 's/^ *//')
-  if [ -n "$line" ]; then echo "${d}s  ${line#*: }"
-  else echo "${d}s  rc=$rc  (no summary -- see $OUT)"; fi
+  case $rc in
+    124) echo "${d}s  TIMEOUT (${TMO}s)" ;;
+    137) echo "${d}s  OUT OF MEMORY (${MEM})" ;;
+    *) if [ -n "$line" ]; then echo "${d}s  ${line#*: }"
+       else echo "${d}s  rc=$rc  (no summary -- see $OUT)"; fi ;;
+  esac
 done
 echo
 echo "full output: $OUT"
