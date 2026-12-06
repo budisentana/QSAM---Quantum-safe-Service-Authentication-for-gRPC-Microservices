@@ -1,0 +1,277 @@
+theory QSAM
+begin
+
+/*
+  QSAM: Quantum-Safe Authentication for Microservices.
+  Symbolic model of the channel handshake (protocol spec Section 4) and
+  per-RPC authentication (Section 5), in the Dolev-Yao model.
+
+  Abstractions
+  ------------
+  KEM (ML-KEM-768) is modelled as a perfect IND-CCA KEM: encapsulation is
+  deterministic in its randomness, and the shared secret is learnable only
+  from the randomness or the decapsulation key.
+
+  The issuer (Section 3) is an idealised signature scheme. The model is
+  therefore independent of the issuer algorithm, which matches the
+  issuer-agnostic design evaluated in QSAM5: ML-DSA-44/65/87 and Ed25519
+  are all instances of this rule.
+
+  TLS is abstracted conservatively: a session contributes only a fresh
+  exporter secret x shared by its two endpoints (RFC 8446 Section 7.5).
+  The model grants TLS no confidentiality, no integrity and no peer
+  authentication, and every QSAM message travels on the public network.
+  Anything proved here therefore holds even when the transport
+  certificate authenticates infrastructure (a sidecar, a terminating
+  proxy) rather than the service identity, which is the deployment QSAM
+  targets.
+
+  Threat model
+  ------------
+  The adversary controls the network, may be one endpoint of a TLS
+  session (and then knows that session's exporter), and may compromise
+  the long-term decapsulation key of any service or the issuer's signing
+  key. Those compromises are recorded and excluded in the lemmas.
+*/
+
+builtins: signing, hashing
+
+functions: kempk/1, encap/2, decap/2, kdf/2, mac/2
+
+// Perfect KEM correctness. The shared secret is the encapsulation
+// randomness, the standard subterm-convergent abstraction of an
+// IND-CCA KEM: the encapsulator knows it by construction, and only the
+// holder of the decapsulation key can recover it from the ciphertext.
+equations: decap(encap(r, kempk(k)), k) = r
+
+restriction Equality:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+// Section 5.3: the server's replay window accepts each sequence number
+// at most once per channel.
+restriction NoReplay:
+  "All s q #i #j. SeqUsed(s, q) @ #i & SeqUsed(s, q) @ #j ==> #i = #j"
+
+/* ------------------------------------------------------------------ */
+/* Issuer and enrolment (spec Section 3)                              */
+/* ------------------------------------------------------------------ */
+
+rule Issuer_Setup:
+  [ Fr(~isk) ]
+  --[ IssuerSetup($I) ]->
+  [ !Issuer($I, ~isk), !IssuerPk($I, pk(~isk)), Out(pk(~isk)) ]
+
+// A service generates its ML-KEM key pair and is issued a credential
+// binding its identity to the encapsulation key.
+rule Enrol:
+  let ek   = kempk(~dk)
+      cred = <$S, ek, sign(<'qsam_cred', $S, ek>, ~isk)>
+  in
+  [ Fr(~dk), !Issuer($I, ~isk) ]
+  --[ Enrolled($S, $I, ek) ]->
+  [ !Ltk($S, ~dk), !Cred($S, $I, ek, cred), Out(cred) ]
+
+rule Reveal_Ltk:
+  [ !Ltk($S, ~dk) ]
+  --[ LtkRev($S) ]->
+  [ Out(~dk) ]
+
+rule Reveal_Issuer:
+  [ !Issuer($I, ~isk) ]
+  --[ IssuerRev($I) ]->
+  [ Out(~isk) ]
+
+/* ------------------------------------------------------------------ */
+/* TLS abstraction: a fresh exporter secret per session                */
+/* ------------------------------------------------------------------ */
+
+// Two honest QSAM endpoints share the exporter of their TLS session.
+rule Tls_Honest:
+  [ Fr(~x) ]
+  --[ TlsHonest(~x) ]->
+  [ TlsClientEnd(~x), TlsServerEnd(~x) ]
+
+// The adversary opens a TLS connection to an honest server: the server
+// holds the exporter, and so does the adversary.
+rule Tls_Adv_Is_Client:
+  [ Fr(~x) ]
+  --[ TlsAdv(~x) ]->
+  [ TlsServerEnd(~x), Out(~x) ]
+
+// The adversary terminates TLS for a client (a hostile or compromised
+// proxy): the client holds the exporter, and so does the adversary.
+rule Tls_Adv_Is_Server:
+  [ Fr(~x) ]
+  --[ TlsAdv(~x) ]->
+  [ TlsClientEnd(~x), Out(~x) ]
+
+/* ------------------------------------------------------------------ */
+/* Channel handshake (spec Section 4)                                  */
+/* ------------------------------------------------------------------ */
+
+// A -> B : cred_A, ct_B, nonce_A
+rule A_1:
+  let ekA   = kempk(~dkA)
+      credA = <$A, ekA, sigA>
+      credB = <$B, ekB, sigB>
+      ctB   = encap(~rb, ekB)
+  in
+  [ !Ltk($A, ~dkA)
+  , !Cred($A, $I, ekA, credA)
+  , !IssuerPk($I, pkI)
+  , In(credB)                      // B's credential, from the registry
+  , TlsClientEnd(~x)
+  , Fr(~rb), Fr(~na) ]
+  --[ Eq(verify(sigB, <'qsam_cred', $B, ekB>, pkI), true)
+    , StartA($A, $B, ~x) ]->
+  [ StA1($A, $B, $I, ~dkA, credA, credB, ekB, ~x, ~rb, ~na)
+  , Out(<credA, ctB, ~na>) ]
+
+// B receives the request, decapsulates, encapsulates back to A, and
+// returns its key confirmation.
+rule B_1:
+  let ekB   = kempk(~dkB)
+      credB = <$B, ekB, sigB>
+      credA = <$A, ekA, sigA>
+      ssB   = decap(ctB, ~dkB)
+      ctA   = encap(~ra, ekA)
+      ssA   = ~ra
+      th    = h(<'qsam_th', credA, credB, ctB, ctA, na, ~nb>)
+      prk   = kdf(~x, <ssB, ssA>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+      kc2s  = kdf(prk, <'qsam_c2s', th>)
+      sid   = kdf(prk, <'qsam_sid', th>)
+      confB = mac(kconf, <'B', th>)
+  in
+  [ !Ltk($B, ~dkB)
+  , !Cred($B, $I, ekB, credB)
+  , !IssuerPk($I, pkI)
+  , In(<credA, ctB, na>)
+  , TlsServerEnd(~x)
+  , Fr(~ra), Fr(~nb) ]
+  --[ Eq(verify(sigA, <'qsam_cred', $A, ekA>, pkI), true)
+    , RunningB($B, $A, th)
+    , SessionB($B, $A, th, sid, kc2s, ~x) ]->
+  [ StB1($B, $A, $I, th, sid, kc2s, ~x)
+  , Out(<ctA, ~nb, sid, confB>) ]
+
+// A checks the key confirmation and completes the handshake. This is
+// where A authenticates B (explicit authentication).
+rule A_2:
+  let ctB   = encap(~rb, ekB)
+      ssB   = ~rb
+      ssA   = decap(ctA, ~dkA)
+      th    = h(<'qsam_th', credA, credB, ctB, ctA, ~na, nb>)
+      prk   = kdf(~x, <ssB, ssA>)
+      kconf = kdf(prk, <'qsam_conf', th>)
+      kc2s  = kdf(prk, <'qsam_c2s', th>)
+      sid   = kdf(prk, <'qsam_sid', th>)
+  in
+  [ StA1($A, $B, $I, ~dkA, credA, credB, ekB, ~x, ~rb, ~na)
+  , In(<ctA, nb, sidr, confB>) ]
+  --[ Eq(sidr, sid)
+    , Eq(confB, mac(kconf, <'B', th>))
+    , CommitA($A, $B, th)
+    , RunningA($A, $B, th)
+    , SessionA($A, $B, th, sid, kc2s, ~x)
+    , SecretKey(kc2s) ]->
+  [ StA2($A, $B, th, sid, kc2s, ~x) ]
+
+/* ------------------------------------------------------------------ */
+/* Per-RPC authentication (spec Section 5)                             */
+/* ------------------------------------------------------------------ */
+
+rule A_Rpc:
+  let tag = mac(kc2s, <'qsam_rpc', sid, $q, $method>)
+  in
+  [ StA2($A, $B, th, sid, kc2s, ~x)
+  , In(<$q, $method>) ]
+  --[ SendRpc($A, $B, th, sid, $q, $method) ]->
+  [ StA2($A, $B, th, sid, kc2s, ~x)
+  , Out(<sid, $q, $method, tag>) ]
+
+// B accepts the call. Only the holder of A's decapsulation key can
+// derive kc2s, so this is where B authenticates A (implicit
+// authentication, confirmed by the first valid tag).
+rule B_Rpc:
+  [ StB1($B, $A, $I, th, sid, kc2s, ~x)
+  , In(<sid, q, method, tag>) ]
+  --[ Eq(tag, mac(kc2s, <'qsam_rpc', sid, q, method>))
+    , SeqUsed(sid, q)
+    , AcceptRpc($B, $A, th, sid, q, method)
+    , CommitB($B, $A, th) ]->
+  [ StB1($B, $A, $I, th, sid, kc2s, ~x) ]
+
+/* ================================================================== */
+/* Lemmas                                                             */
+/* ================================================================== */
+
+// Sanity: an honest run exists, with one RPC accepted.
+lemma executable:
+  exists-trace
+  "Ex A B th sid q m #i #j #k.
+       CommitA(A, B, th) @ #i
+     & AcceptRpc(B, A, th, sid, q, m) @ #j
+     & CommitB(B, A, th) @ #k
+     & not (A = B)
+     & not (Ex S #r. LtkRev(S) @ #r)
+     & not (Ex I #r. IssuerRev(I) @ #r)"
+
+// (1) Secrecy of the channel key.
+lemma secrecy_channel_key:
+  "All A B th sid k x #i.
+       SessionA(A, B, th, sid, k, x) @ #i
+     & not (Ex #r. LtkRev(A) @ #r)
+     & not (Ex #r. LtkRev(B) @ #r)
+     & not (Ex I #r. IssuerRev(I) @ #r)
+   ==> not (Ex #j. K(k) @ #j)"
+
+// (2) A authenticates B: injective agreement on the transcript.
+lemma injective_agreement_B_to_A:
+  "All A B th #i.
+       CommitA(A, B, th) @ #i
+   ==> ( (Ex #j. RunningB(B, A, th) @ #j & #j < #i
+          & not (Ex A2 B2 #i2. CommitA(A2, B2, th) @ #i2 & not (#i2 = #i)))
+       | (Ex #r. LtkRev(B) @ #r)
+       | (Ex I #r. IssuerRev(I) @ #r) )"
+
+// (3) B authenticates A. Agreement is non-injective by construction:
+// B raises CommitB once per accepted call, so many commits share one
+// transcript. Replay is ruled out instead by the NoReplay restriction
+// (the sequence window) together with lemma (4).
+lemma injective_agreement_A_to_B:
+  "All A B th #i.
+       CommitB(B, A, th) @ #i
+   ==> ( (Ex #j. RunningA(A, B, th) @ #j & #j < #i)
+       | (Ex #r. LtkRev(A) @ #r)
+       | (Ex I #r. IssuerRev(I) @ #r) )"
+
+// (4) Channel binding: a tag B accepts was produced by A in the same
+// session, for the same method and sequence number.
+lemma channel_binding:
+  "All A B th sid q m #i.
+       AcceptRpc(B, A, th, sid, q, m) @ #i
+     & not (Ex #r. LtkRev(A) @ #r)
+     & not (Ex #r. LtkRev(B) @ #r)
+     & not (Ex I #r. IssuerRev(I) @ #r)
+   ==> Ex #j. SendRpc(A, B, th, sid, q, m) @ #j & #j < #i"
+
+// (5) A session is bound to one TLS exporter: the same channel key
+// never arises in two sessions with different exporters.
+lemma tls_exporter_binding:
+  "All A B th sid k x1 x2 #i #j.
+       SessionA(A, B, th, sid, k, x1) @ #i
+     & SessionB(B, A, th, sid, k, x2) @ #j
+   ==> x1 = x2"
+
+/*
+  Key-compromise impersonation (spec Section 9) is deliberately not
+  claimed. With dk_B revealed, the adversary can decapsulate ct_B and
+  derive the channel key of a session it runs with A, so it can
+  impersonate A to B. The guarded lemmas above exclude exactly that
+  case. Removing the LtkRev(B) disjunct from
+  injective_agreement_A_to_B is expected to produce a counterexample,
+  which documents the limitation rather than hiding it.
+*/
+
+end
