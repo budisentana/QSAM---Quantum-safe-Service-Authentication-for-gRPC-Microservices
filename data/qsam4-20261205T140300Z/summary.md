@@ -60,6 +60,27 @@ Client and server in separate network namespaces joined by a veth pair, pinned t
 | 100 | 200 | 100 | 0 | 804.5 | 811.7 | 810.8 | 1009.6 | 1211.7 |
 | 100 | 200 | 100 | 1 | 1573.9 | 1837.0 | 1860.5 | 1831.8 | 2220.1 |
 
+Under loss, setup p99 reflects TCP retransmission timeouts (a lost segment waits for the RTO, at least 200 ms on Linux), not handshake cost.
+
+## Connection setups slower than p50 + 200 ms (% of setups)
+
+| delay ms | RTT ms | Mbit/s | loss % | B0 | B1 | B2 | QSAM | QSAM-fetch |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | 1 | 1 | 4.44 | 5.56 | 3.33 | 4.44 | 8.89 |
+| 1 | 2 | 10 | 1 | 6.67 | 1.11 | 4.44 | 7.78 | 4.44 |
+| 1 | 2 | 100 | 1 | 4.44 | 6.67 | 5.56 | 7.78 | 1.11 |
+| 10 | 20 | 1 | 1 | 3.33 | 7.78 | 4.44 | 4.44 | 8.89 |
+| 10 | 20 | 10 | 1 | 5.56 | 3.33 | 6.67 | 5.56 | 5.56 |
+| 10 | 20 | 100 | 1 | 6.67 | 1.11 | 3.33 | 4.44 | 10.00 |
+| 50 | 100 | 1 | 1 | 5.56 | 15.56 | 2.22 | 11.11 | 13.33 |
+| 50 | 100 | 10 | 1 | 5.56 | 7.78 | 7.78 | 7.78 | 6.67 |
+| 50 | 100 | 100 | 1 | 6.67 | 7.78 | 13.33 | 12.22 | 13.33 |
+| 100 | 200 | 1 | 1 | 10.00 | 14.44 | 14.44 | 15.56 | 22.22 |
+| 100 | 200 | 10 | 1 | 8.89 | 12.22 | 20.00 | 14.44 | 28.89 |
+| 100 | 200 | 100 | 1 | 17.78 | 13.33 | 14.44 | 18.89 | 23.33 |
+
+Loss > 0 conditions only; p50 is that condition and system's pooled setup p50, and the share is pooled over repetitions.
+
 ## Per-RPC p50 (ms), payload 0 B
 
 | delay ms | RTT ms | Mbit/s | loss % | B0 | B1 | B2 | QSAM | QSAM-fetch |

@@ -9,6 +9,8 @@ the round-trip time is 2 x D.
 
 Statistics per condition and system, pooled over repetitions:
   - setup: p50 and p99 over all measured setups;
+  - setup tail (loss > 0 only): share of setups slower than that
+    condition and system's pooled p50 + 200 ms;
   - per-RPC: median over repetitions of each run's p50, and of
     throughput.
 """
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from summarize import order, pct  # noqa: E402
 
 COND = re.compile(r"^d(\d+)ms_r(\d+)mbit_l(\d+)pct$")
+SLOW_NS = 200_000_000  # setup tail threshold above p50
 
 
 def read_csv(path):
@@ -90,7 +93,24 @@ def main():
              "Client and server in separate network namespaces joined by a veth pair, pinned to "
              "disjoint cores; netem delay, rate and loss on both ends (each direction).", ""]
     lines += table("Connection setup p50 (ms)", conds, systems, setup_cell(50))
-    lines += table("Connection setup p99 (ms)", conds, systems, setup_cell(99))
+    lines += table("Connection setup p99 (ms)", conds, systems, setup_cell(99),
+                   note="Under loss, setup p99 reflects TCP retransmission timeouts "
+                        "(a lost segment waits for the RTO, at least 200 ms on Linux), "
+                        "not handshake cost.")
+
+    def slow_cell(c, s):
+        x = setup.get((c, s))
+        if not x:
+            return ""
+        cut = pct(x, 50) + SLOW_NS
+        return f"{100 * sum(v > cut for v in x) / len(x):.2f}"
+
+    lossy = [c for c in conds if c[2] > 0]
+    if lossy:
+        lines += table("Connection setups slower than p50 + 200 ms (% of setups)", lossy, systems,
+                       slow_cell,
+                       note="Loss > 0 conditions only; p50 is that condition and system's pooled "
+                            "setup p50, and the share is pooled over repetitions.")
     for p in payloads:
         lines += table(f"Per-RPC p50 (ms), payload {p} B", conds, systems,
                        rpc_cell(p, "p50_ns", 1e6, "{:.2f}"))
