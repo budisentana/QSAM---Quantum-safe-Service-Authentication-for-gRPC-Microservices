@@ -8,6 +8,7 @@ import (
 	"crypto/mlkem"
 	"crypto/tls"
 	"fmt"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -47,6 +48,17 @@ type Fixture struct {
 	esSrc  *bearer.CachedSource
 	mlSrc  *bearer.CachedSource
 	issuer *credential.CA
+
+	// issuers holds, per issuer signature algorithm (QSAM5), a trust store
+	// and identities for A and B with the same ML-KEM keys as idA and idB:
+	// only the issuer's signature on the credentials differs.
+	issuers map[string]*issuerSet
+}
+
+type issuerSet struct {
+	key      credential.PublicIssuerKey
+	trust    credential.TrustStore
+	idA, idB handshake.Identity
 }
 
 // fixtureValidity is how long fixture certificates and credentials stay
@@ -85,6 +97,9 @@ func NewFixture() (*Fixture, error) {
 		return nil, err
 	}
 	if f.idB, err = f.identity(serverID); err != nil {
+		return nil, err
+	}
+	if err := f.newIssuerSets(); err != nil {
 		return nil, err
 	}
 
@@ -128,6 +143,36 @@ func (f *Fixture) identity(id string) (handshake.Identity, error) {
 	return handshake.Identity{Credential: cred, DecapsulationKey: dk}, nil
 }
 
+// issuerID names the QSAM5 issuer for sigAlg, e.g. bench-issuer-ml-dsa-44.
+func issuerID(sigAlg string) string { return "bench-issuer-" + strings.ToLower(sigAlg) }
+
+// newIssuerSets enrols A and B, with their existing ML-KEM keys, with one
+// fresh issuer per credential.SigAlgs entry.
+func (f *Fixture) newIssuerSets() error {
+	f.issuers = map[string]*issuerSet{}
+	now := time.Now()
+	for _, alg := range credential.SigAlgs {
+		iss, err := credential.NewIssuer(alg, issuerID(alg), nil)
+		if err != nil {
+			return err
+		}
+		set := &issuerSet{key: iss.Key(), trust: credential.TrustStore{iss.IssuerID(): iss.Key()}}
+		for _, p := range []struct {
+			id  string
+			src handshake.Identity
+			dst *handshake.Identity
+		}{{clientID, f.idA, &set.idA}, {serverID, f.idB, &set.idB}} {
+			cred, err := credential.Issue(iss, p.id, p.src.Credential.EK, now.Add(-time.Hour), now.Add(fixtureValidity))
+			if err != nil {
+				return err
+			}
+			*p.dst = handshake.Identity{Credential: cred, DecapsulationKey: p.src.DecapsulationKey}
+		}
+		f.issuers[alg] = set
+	}
+	return nil
+}
+
 // System is one configuration under test.
 type System struct {
 	Name        string
@@ -146,6 +191,10 @@ type QSAMVariant struct {
 	MaxCalls uint64 // 0: default N_max
 	Fetch    bool   // no registry: fetch cred_B with Credentials/Get
 	NoCache  bool   // server credential cache off
+	// Issuer, if set, is the issuer signature algorithm of both
+	// credentials and of the trust store (QSAM5); empty means the default
+	// ML-DSA-65 issuer. Nothing else in the system changes with it.
+	Issuer string
 }
 
 // Systems returns B0, B1, B2 and the given QSAM variants.
@@ -190,6 +239,9 @@ func (f *Fixture) Systems(variants []QSAMVariant) []System {
 		},
 	}
 	for _, v := range variants {
+		if v.Issuer != "" && f.issuers[v.Issuer] == nil {
+			continue // fixture written before QSAM5: no credentials for it
+		}
 		sys = append(sys, f.qsamSystem(v))
 	}
 	return sys
@@ -203,6 +255,12 @@ func (f *Fixture) qsamSystem(v QSAMVariant) System {
 	if v.NoCache {
 		desc += ", server credential cache off"
 	}
+	idA, idB, trust := f.idA, f.idB, f.trust
+	if v.Issuer != "" {
+		set := f.issuers[v.Issuer]
+		idA, idB, trust = set.idA, set.idB, set.trust
+		desc += ", issuer " + v.Issuer
+	}
 	if v.Fetch {
 		desc += ", cred_B fetched"
 	} else {
@@ -212,7 +270,7 @@ func (f *Fixture) qsamSystem(v QSAMVariant) System {
 		Name:        v.Name,
 		Description: desc,
 		ServerOptions: func() ([]grpc.ServerOption, func(*grpc.Server), error) {
-			hs, err := handshake.NewServer(handshake.ServerConfig{Identity: f.idB, Trust: f.trust, Mode: v.Mode,
+			hs, err := handshake.NewServer(handshake.ServerConfig{Identity: idB, Trust: trust, Mode: v.Mode,
 				DisableCredentialCache: v.NoCache})
 			if err != nil {
 				return nil, nil, err
@@ -221,9 +279,9 @@ func (f *Fixture) qsamSystem(v QSAMVariant) System {
 			return opts, func(gs *grpc.Server) { hs.Register(gs) }, nil
 		},
 		DialOptions: func() ([]grpc.DialOption, error) {
-			cfg := handshake.ClientConfig{Identity: f.idA, Trust: f.trust, ServerID: serverID, Mode: v.Mode, MaxCalls: v.MaxCalls}
+			cfg := handshake.ClientConfig{Identity: idA, Trust: trust, ServerID: serverID, Mode: v.Mode, MaxCalls: v.MaxCalls}
 			if !v.Fetch {
-				cfg.Registry = staticRegistry{f.idB.Credential}
+				cfg.Registry = staticRegistry{idB.Credential}
 			}
 			c, err := handshake.NewClient(cfg)
 			if err != nil {

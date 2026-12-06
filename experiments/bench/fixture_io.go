@@ -48,6 +48,19 @@ type fixtureFile struct {
 
 	TokenES256Key    []byte `json:"token_es256_key_pkcs8"`
 	TokenMLDSA65Seed []byte `json:"token_mldsa65_seed"`
+
+	// QSAM5 issuers. Their credentials carry the ML-KEM keys of
+	// qsam_cred_a and qsam_cred_b (same seeds). Absent in fixtures
+	// written before QSAM5; the QSAM5 systems are then left out.
+	Issuers []issuerFile `json:"qsam5_issuers,omitempty"`
+}
+
+type issuerFile struct {
+	SigAlg    string `json:"sig_alg"`
+	IssuerID  string `json:"issuer_id"`
+	PublicKey []byte `json:"public_key"`
+	CredA     []byte `json:"cred_a"`
+	CredB     []byte `json:"cred_b"`
 }
 
 // Save writes the fixture to path (mode 0600).
@@ -86,6 +99,20 @@ func (f *Fixture) Save(path string) error {
 		return err
 	}
 	ff.DKA, ff.DKB = f.idA.DecapsulationKey.Bytes(), f.idB.DecapsulationKey.Bytes()
+	for _, alg := range credential.SigAlgs {
+		set := f.issuers[alg]
+		if set == nil {
+			continue
+		}
+		e := issuerFile{SigAlg: alg, IssuerID: set.idA.Credential.IssuerID, PublicKey: set.key.Bytes()}
+		if e.CredA, err = set.idA.Credential.Marshal(); err != nil {
+			return err
+		}
+		if e.CredB, err = set.idB.Credential.Marshal(); err != nil {
+			return err
+		}
+		ff.Issuers = append(ff.Issuers, e)
+	}
 	es, ok := f.esSrc.Issuer.Signer.(bearer.ES256)
 	if !ok {
 		return errors.New("bench: unexpected ES256 signer")
@@ -154,6 +181,21 @@ func LoadFixture(path string) (*Fixture, error) {
 	}
 	if f.idB, err = loadIdentity(ff.CredB, ff.DKB); err != nil {
 		return nil, err
+	}
+	f.issuers = map[string]*issuerSet{}
+	for _, e := range ff.Issuers {
+		key, err := credential.ParseIssuerKey(e.SigAlg, e.PublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("bench: QSAM5 issuer %s: %w", e.SigAlg, err)
+		}
+		set := &issuerSet{key: key, trust: credential.TrustStore{e.IssuerID: key}}
+		if set.idA, err = loadIdentity(e.CredA, ff.DKA); err != nil {
+			return nil, err
+		}
+		if set.idB, err = loadIdentity(e.CredB, ff.DKB); err != nil {
+			return nil, err
+		}
+		f.issuers[e.SigAlg] = set
 	}
 
 	esAny, err := x509.ParsePKCS8PrivateKey(ff.TokenES256Key)

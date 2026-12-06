@@ -223,3 +223,61 @@ func BenchmarkTokenMLDSA65Mint(b *testing.B) {
 	k, _ := mldsa.GenerateKey(mldsa.MLDSA65())
 	benchToken(b, bearer.MLDSA65{Key: k}, bearer.MLDSA65Verifier{Key: k.PublicKey()}, false)
 }
+
+// issuerCred enrols a fresh ML-KEM-768 key with a new issuer for sigAlg
+// (QSAM5).
+func issuerCred(b *testing.B, sigAlg string) (credential.Issuer, *credential.Credential, credential.TrustStore) {
+	iss, err := credential.NewIssuer(sigAlg, "bench-issuer", nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	dk, _ := mlkem.GenerateKey768()
+	now := time.Now()
+	c, err := credential.Issue(iss, "orders.prod", dk.EncapsulationKey().Bytes(), now.Add(-time.Hour), now.Add(time.Hour))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return iss, c, credential.TrustStore{iss.IssuerID(): iss.Key()}
+}
+
+// reportSizes adds the credential's sizes as metrics. Call it after the
+// b.Loop loop: b.Loop's first call resets the timer, which drops metrics
+// reported earlier.
+func reportSizes(b *testing.B, iss credential.Issuer, c *credential.Credential) {
+	enc, _ := c.Marshal()
+	b.ReportMetric(float64(len(enc)), "cred-bytes")
+	b.ReportMetric(float64(len(c.Sig)), "sig-bytes")
+	b.ReportMetric(float64(len(iss.Key().Bytes())), "issuer-pk-bytes")
+}
+
+// BenchmarkIssuerSign is the issuer's signature over a credential's tbs,
+// per issuer algorithm (QSAM5).
+func BenchmarkIssuerSign(b *testing.B) {
+	for _, alg := range credential.SigAlgs {
+		b.Run(alg, func(b *testing.B) {
+			iss, c, _ := issuerCred(b, alg)
+			tbs, _ := c.TBS()
+			for b.Loop() {
+				sink, _ = iss.Sign(tbs)
+			}
+			reportSizes(b, iss, c)
+		})
+	}
+}
+
+// BenchmarkIssuerVerify is a peer's full credential check (Section 3.3,
+// signature included), per issuer algorithm (QSAM5).
+func BenchmarkIssuerVerify(b *testing.B) {
+	for _, alg := range credential.SigAlgs {
+		b.Run(alg, func(b *testing.B) {
+			iss, c, trust := issuerCred(b, alg)
+			now := time.Now()
+			for b.Loop() {
+				if err := c.Verify(trust, now); err != nil {
+					b.Fatal(err)
+				}
+			}
+			reportSizes(b, iss, c)
+		})
+	}
+}

@@ -31,7 +31,8 @@ def pct(xs, p):
 
 def order(names):
     pref = ["B0", "B1", "B2", "QSAM", "QSAM-fetch", "QSAM-nocache", "QSAM-body", "QSAM-resp",
-            "QSAM-body-resp", "QSAM-rekey1000", "QSAM-rekey100"]
+            "QSAM-body-resp", "QSAM-rekey1000", "QSAM-rekey100",
+            "QSAM5-mldsa44", "QSAM5-mldsa65", "QSAM5-mldsa87", "QSAM5-ed25519"]
     return sorted(names, key=lambda n: (pref.index(n) if n in pref else len(pref), n))
 
 

@@ -48,11 +48,12 @@ load the same fixture file (`-gen-fixture`), which holds test private
 keys and is kept out of git under `build/`.
 
 ```sh
-scripts/netbench/build.sh                     # no sudo: binary + fixture in build/
+scripts/netbench/build.sh                     # no sudo: binaries + fixture in build/
 sudo scripts/netbench/netns.sh up             # namespaces and veth pair
 sudo scripts/netbench/split-run.sh -out data  # full run, no netem
 sudo scripts/netbench/qsam4.sh                # QSAM4 sweep (2.5 to 3 h)
 sudo scripts/netbench/qsam3.sh                # QSAM3 storms (45 to 60 min)
+sudo scripts/netbench/qsam5.sh                # QSAM5 issuers (about 2.5 min)
 sudo scripts/netbench/netns.sh down
 ```
 
@@ -76,6 +77,45 @@ That's 24 conditions, with one server process for the whole sweep.
 Results go to `data/qsam4-<ts>/rep<k>/d<D>ms_r<R>mbit_l<L>pct/<run-id>/`,
 with `netem.txt` (qdiscs and a ping) per condition;
 `python3 analysis/qsam4.py data/qsam4-<ts>` makes the tables.
+
+## QSAM5: issuer independence
+
+QSAM treats the credential issuer as a black box (spec Sections 1 and 3).
+`qsam/credential` has four issuers behind the same `Signer` and
+`IssuerKey` interfaces: ML-DSA-44, ML-DSA-65 (the default) and ML-DSA-87
+(`crypto/mldsa`), and Ed25519 as a classical reference. Nothing in
+`qsam/handshake` or `qsam/interceptor` changes. There is no X.509
+variant: Go 1.27's `crypto/x509` cannot carry an ML-KEM public key in a
+certificate (its public key types are RSA, DSA, ECDSA, Ed25519 and
+ML-DSA).
+
+The fixture enrols A and B, with the same ML-KEM keys as the other
+systems, with one issuer per algorithm (`qsam5_issuers`; fixtures
+written before QSAM5 lack it, and the QSAM5 systems are then left out).
+The QSAM5 systems are QSAM-nocache with only the credentials and the
+trust store swapped.
+
+`scripts/netbench/qsam5.sh` writes to `data/qsam5-<ts>/`:
+
+- `codepath.txt`: the git tree ids of `qsam/handshake` and
+  `qsam/interceptor`, their diff since the commit before QSAM5 (empty),
+  and the output of `TestQSAM5SameCodePath` (each QSAM5 system is
+  QSAM-nocache plus an issuer, the same handshake completes with each,
+  and a client trusting another issuer is rejected) and
+  `TestHandshakeIssuerAgnostic` (the two packages import no signature
+  package and name no `sig_alg`).
+- `micro.txt` and `env.txt`: `BenchmarkIssuerSign` (the issuer's
+  signature over tbs) and `BenchmarkIssuerVerify` (a peer's full
+  credential check), with credential, signature and issuer key sizes,
+  pinned with `taskset -c 4` like `micro/` (`-benchtime 2s -count 5`).
+- `<run-id>/`: a split run with no netem and QSAM1's setup settings
+  (3 repetitions of 30 warmup and 300 measured setups), setup only,
+  for the four QSAM5 systems: latency, bytes, client and server CPU.
+
+`build.sh` builds the test binaries (`build/micro.test`,
+`build/bench.test`) the script runs, so no Go toolchain is needed under
+sudo. `python3 analysis/qsam5.py data/qsam5-<ts>` writes
+`data/qsam5-<ts>/summary.md`.
 
 ## QSAM3: reconnect storms under server CPU limits
 
@@ -129,12 +169,16 @@ the limit.
 | QSAM-nocache | Server credential cache off (QSAM's default is on) |
 | QSAM-body, QSAM-resp, QSAM-body-resp | Optional modes (Section 5.2) |
 | QSAM-rekey1000, QSAM-rekey100 | N_max = 1000 and 100 (rekey ablation) |
+| QSAM5-mldsa44, QSAM5-mldsa65, QSAM5-mldsa87, QSAM5-ed25519 | QSAM-nocache with credentials from an ML-DSA-44, ML-DSA-65, ML-DSA-87 or Ed25519 issuer (QSAM5) |
+
+A run without `-systems` includes every system, the QSAM5 ones too.
 
 ## Not yet covered
 
 - ML-KEM-512 and ML-KEM-1024 credentials (QSAM1/QSAM2 KEM variants):
   the credential format is ML-KEM-768 only; Go's standard library has
   no ML-KEM-512.
-- Issuer signature variants (QSAM5).
+- QSAM credentials in X.509 certificates (QSAM5): Go 1.27's
+  `crypto/x509` has no ML-KEM public key type.
 - Client and server on separate hosts (separate processes and namespaces
   on one host: see above).

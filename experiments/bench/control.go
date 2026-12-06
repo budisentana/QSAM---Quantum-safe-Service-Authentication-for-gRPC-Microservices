@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/budisentana/qsam/qsam/credential"
 	"github.com/budisentana/qsam/qsam/handshake"
 )
 
@@ -28,6 +29,12 @@ func DefaultVariants() []QSAMVariant {
 		{Name: "QSAM-body-resp", Mode: handshake.Mode{BodyBinding: true, ResponseTags: true}},
 		{Name: "QSAM-rekey1000", MaxCalls: 1000},
 		{Name: "QSAM-rekey100", MaxCalls: 100},
+		// QSAM5: one issuer per signature algorithm, server credential
+		// cache off so every setup verifies cred_A.
+		{Name: "QSAM5-mldsa44", NoCache: true, Issuer: credential.SigAlgMLDSA44},
+		{Name: "QSAM5-mldsa65", NoCache: true, Issuer: credential.SigAlgMLDSA65},
+		{Name: "QSAM5-mldsa87", NoCache: true, Issuer: credential.SigAlgMLDSA87},
+		{Name: "QSAM5-ed25519", NoCache: true, Issuer: credential.SigAlgEd25519},
 	}
 }
 

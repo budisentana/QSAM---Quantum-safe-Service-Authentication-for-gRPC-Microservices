@@ -21,3 +21,13 @@ python3 analysis/qsam4.py data/qsam4-<ts> > data/qsam4-<ts>/summary.md
 
 `qsam4.py` tabulates a QSAM4 sweep: setup p50/p99, per-RPC p50 and
 throughput for each network condition and system.
+
+```sh
+python3 analysis/qsam5.py data/qsam5-<ts>    # writes data/qsam5-<ts>/summary.md
+```
+
+`qsam5.py` tabulates a QSAM5 run: credential, signature and issuer key
+sizes with issuer sign and peer verify times (from `micro.txt`), setup
+p50/p99, bytes and client and server CPU per issuer (credential cache
+off), and the code-path record from `codepath.txt`. Differences are
+against ML-DSA-65.
