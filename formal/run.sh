@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# QSAM6: prove the lemmas one at a time, each inside a memory cap, and
+# print a compact summary. Full output goes to formal/qsam-proof.txt.
+#
+#   bash formal/run.sh                 # all lemmas, cheapest first
+#   bash formal/run.sh executable      # just one
+#   MEM=3G bash formal/run.sh          # tighter cap
+#
+# Tamarin can exhaust system memory; the cap makes it die cleanly
+# instead of taking the desktop down. ulimit -v does not work here:
+# the Haskell runtime reserves a large address space at startup.
+set -u
+export PATH="$HOME/bin:$PATH"
+cd "$(dirname "$0")/.."
+
+MEM=${MEM:-4G}
+OUT=formal/qsam-proof.txt
+DEFAULT="executable tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
+LEMMAS=${*:-$DEFAULT}
+
+command -v tamarin-prover >/dev/null || {
+  echo "tamarin-prover not on PATH (expected ~/bin/tamarin-prover)"; exit 1; }
+
+CAP=()
+if systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0 true 2>/dev/null; then
+  CAP=(systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0)
+  echo "memory cap: $MEM"
+else
+  echo "memory cap: NONE (systemd-run --user unavailable) -- watch free -h"
+fi
+
+: > "$OUT"
+for L in $LEMMAS; do
+  printf '=== %-32s ' "$L"
+  s=$(date +%s)
+  { echo "=== $L"; "${CAP[@]}" tamarin-prover --prove="$L" formal/qsam.spthy 2>&1; } >> "$OUT"
+  rc=$?
+  d=$(( $(date +%s) - s ))
+  line=$(grep -E "^ +$L \(" "$OUT" | tail -1 | sed 's/^ *//')
+  if [ -n "$line" ]; then echo "${d}s  ${line#*: }"
+  else echo "${d}s  rc=$rc  (no summary -- see $OUT)"; fi
+done
+echo
+echo "full output: $OUT"
