@@ -13,8 +13,14 @@ set -u
 export PATH="$HOME/bin:$PATH"
 cd "$(dirname "$0")/.."
 
-MEM=${MEM:-4G}
+MEM=${MEM:-4G}          # cgroup guard: protects the desktop
 TMO=${TMO:-1200}
+# Tamarin proves in parallel by default and each worker holds its own
+# share of the constraint system, so -N1 cuts peak memory by roughly the
+# core count. -M makes the Haskell runtime report a heap overflow it can
+# print, instead of being killed silently by the cgroup.
+RTSOPTS=${RTSOPTS:-"-N1 -M3500M"}
+read -r -a RTS <<< "+RTS $RTSOPTS -RTS"
 OUT=formal/qsam-proof.txt
 DEFAULT="executable executable_rpc tls_exporter_binding secrecy_channel_key channel_binding injective_agreement_B_to_A injective_agreement_A_to_B"
 LEMMAS=${*:-$DEFAULT}
@@ -25,9 +31,9 @@ command -v tamarin-prover >/dev/null || {
 CAP=()
 if systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0 true 2>/dev/null; then
   CAP=(systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0)
-  echo "memory cap: $MEM"
+  echo "memory cap: $MEM   rts: $RTSOPTS"
 else
-  echo "memory cap: NONE (systemd-run --user unavailable) -- watch free -h"
+  echo "memory cap: NONE (systemd-run --user unavailable)   rts: $RTSOPTS"
 fi
 
 : > "$OUT"
@@ -35,7 +41,7 @@ for L in $LEMMAS; do
   printf '=== %-32s ' "$L"
   s=$(date +%s)
   tmp=$(mktemp)
-  "${CAP[@]}" timeout "$TMO" tamarin-prover --prove="$L" formal/qsam.spthy > "$tmp" 2>&1
+  "${CAP[@]}" timeout "$TMO" tamarin-prover "${RTS[@]}" --prove="$L" formal/qsam.spthy > "$tmp" 2>&1
   rc=$?
   d=$(( $(date +%s) - s ))
   # only this run's summary, never an earlier one
