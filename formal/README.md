@@ -2,6 +2,60 @@
 
 Symbolic model of QSAM (experiment QSAM6).
 
+## Results
+
+Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
+
+| Theory | Lemma | Result | Time | Steps |
+| --- | --- | --- | ---: | ---: |
+| handshake | `executable` | verified | 6s | 11 |
+| handshake | `tls_exporter_binding` | verified | 1s | 2 |
+| handshake | `secrecy_channel_key` | verified | 75s | 447 |
+| handshake | `injective_agreement_B_to_A` | verified | 333s | 1368 |
+| rpc | `executable_rpc` | verified | 1s | 8 |
+| rpc | `key_secret` | pending | | |
+| rpc | `channel_binding` | pending | | |
+| rpc | `agreement_A_to_B` | pending | | |
+
+Reproduce with `bash formal/run.sh`.
+
+## Why the model is split in two
+
+`qsam.spthy` models the handshake and the per-RPC layer together. It
+does not terminate within a reasonable budget: there the session id and
+the channel key are deep derived terms, and they appear nested inside
+every per-RPC MAC pattern, so each unification drags the whole key
+schedule with it. Even finding one honest trace exhausted 3.5 GB.
+
+The two layers are therefore analysed separately and composed, which is
+standard practice for a key exchange plus a record layer:
+
+- `qsam-handshake.spthy` proves the handshake delivers a channel key
+  that is fresh, secret while neither peer's long-term key nor its
+  credential is compromised, and injectively agreed.
+- `qsam-rpc.spthy` starts from such a key and proves the per-call
+  properties.
+
+Dropping the per-RPC rules from the handshake theory is sound for its
+four properties: those rules only consume session state and emit MACs
+under the channel key, a MAC cannot reveal its key in this symbolic
+theory, and nothing from that layer feeds back into the handshake.
+
+`qsam.spthy` is kept for reference.
+
+## Tuning notes
+
+Two things mattered, in case anyone reproduces this:
+
+- Tamarin proves in parallel by default and each worker holds its own
+  share of the constraint system, so `-N1` cut peak memory
+  substantially. `ulimit -v` is the wrong tool: the Haskell runtime
+  reserves a large address space at startup and dies immediately.
+- A rule that binds a variable by pattern matching which the prover
+  cannot derive -- here an earlier forgery rule matching `In(kempk(sk))`
+  -- makes the search open-ended. Tamarin reports this as a
+  wellformedness warning, which `run.sh` now prints before proving.
+
 `qsam.spthy` models the channel handshake (spec Section 4) and per-RPC
 authentication (Section 5) for the [Tamarin
 prover](https://tamarin-prover.github.io/), in the Dolev-Yao model.
