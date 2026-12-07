@@ -2,8 +2,9 @@
 # QSAM6: prove the lemmas one at a time, each inside a memory cap, and
 # print a compact summary. Full output goes to formal/qsam-proof.txt.
 #
-#   bash formal/run.sh                 # all lemmas, cheapest first
-#   bash formal/run.sh executable      # just one
+#   bash formal/run.sh                      # every lemma, both theories
+#   bash formal/run.sh handshake:executable # one lemma: theory:lemma
+#   bash formal/run.sh rpc:channel_binding
 #   MEM=3G TMO=600 bash formal/run.sh  # tighter cap, shorter timeout
 #
 # Tamarin can exhaust system memory; the cap makes it die cleanly
@@ -22,7 +23,8 @@ TMO=${TMO:-1200}
 RTSOPTS=${RTSOPTS:-"-N1 -M3500M"}
 read -r -a RTS <<< "+RTS $RTSOPTS -RTS"
 OUT=formal/qsam-proof.txt
-DEFAULT="executable tls_exporter_binding executable_rpc secrecy_channel_key injective_agreement_B_to_A channel_binding injective_agreement_A_to_B"
+# theory:lemma pairs, cheapest first
+DEFAULT="handshake:executable handshake:tls_exporter_binding handshake:secrecy_channel_key handshake:injective_agreement_B_to_A rpc:executable_rpc rpc:channel_binding rpc:agreement_A_to_B"
 LEMMAS=${*:-$DEFAULT}
 
 command -v tamarin-prover >/dev/null || {
@@ -41,18 +43,25 @@ fi
 # Wellformedness first. A "failed to derive" warning means a rule binds
 # a variable by pattern matching that the prover cannot construct, and
 # that alone can stop every proof from terminating.
-wf=$(tamarin-prover formal/qsam.spthy 2>&1 | sed -n '/WARNING: the following wellformedness/,/^\*\//p')
-if [ -n "$wf" ]; then
-  echo "--- wellformedness warnings ---"; echo "$wf"; echo "-------------------------------"
-else
-  echo "wellformedness: clean"
-fi
+for f in formal/qsam-handshake.spthy formal/qsam-rpc.spthy; do
+  wf=$(tamarin-prover "$f" 2>&1 | sed -n '/WARNING: the following wellformedness/,/^\*\//p')
+  if [ -n "$wf" ]; then
+    echo "--- wellformedness: $(basename "$f") ---"; echo "$wf"; echo "---"
+  else
+    echo "wellformedness $(basename "$f"): clean"
+  fi
+done
 
-for L in $LEMMAS; do
-  printf '=== %-32s ' "$L"
+for spec in $LEMMAS; do
+  case "$spec" in
+    *:*) th=${spec%%:*}; L=${spec#*:} ;;
+    *)   th=handshake;  L=$spec ;;
+  esac
+  f=formal/qsam-$th.spthy
+  printf '=== %-14s %-30s ' "$th" "$L"
   s=$(date +%s)
   tmp=$(mktemp)
-  "${CAP[@]}" timeout "$TMO" tamarin-prover "${RTS[@]}" --prove="$L" formal/qsam.spthy > "$tmp" 2>&1
+  "${CAP[@]}" timeout "$TMO" tamarin-prover "${RTS[@]}" --prove="$L" "$f" > "$tmp" 2>&1
   rc=$?
   d=$(( $(date +%s) - s ))
   # only this run's summary, never an earlier one

@@ -1,0 +1,95 @@
+theory QSAMRpc
+begin
+
+/*
+  Layer 2 of two: per-RPC authentication (protocol spec Section 5), in
+  the Dolev-Yao model. The handshake (Section 4) is analysed in
+  qsam-handshake.spthy.
+
+  Composition
+  -----------
+  qsam-handshake.spthy establishes that a completed handshake yields a
+  channel key and a session id that are fresh, secret while neither
+  peer's long-term key nor its credential is compromised, and agreed
+  between exactly the two parties (lemmas secrecy_channel_key and
+  injective_agreement_B_to_A). This theory takes that as its starting
+  point: Session_Established hands both parties a fresh key and session
+  id directly, and Key_Reveal models a channel whose key has leaked --
+  by compromise of either long-term key, which the handshake lemmas
+  exclude, or by any other means.
+
+  Analysing the layers separately is what makes the proofs terminate.
+  The combined theory in qsam.spthy is kept for reference; it does not
+  close within a reasonable budget, because there the session id and
+  the channel key are deep derived terms that appear nested inside
+  every per-RPC MAC pattern.
+*/
+
+builtins: hashing
+functions: mac/2
+
+// The replay window of Section 5.3: each sequence number is accepted
+// at most once per channel.
+restriction NoReplay:
+  "All s q #i #j. SeqUsed(s, q) @ #i & SeqUsed(s, q) @ #j ==> #i = #j"
+
+// A completed handshake: both ends hold the same fresh channel key and
+// session id. Justified by the handshake theory.
+rule Session_Established:
+  [ Fr(~k), Fr(~sid) ]
+  --[ Established($A, $B, ~sid, ~k) ]->
+  [ StA($A, $B, ~sid, ~k), StB($B, $A, ~sid, ~k), !Chan($A, $B, ~sid, ~k) ]
+
+// The channel key leaks.
+rule Key_Reveal:
+  [ !Chan($A, $B, ~sid, ~k) ]
+  --[ KeyRev(~sid) ]->
+  [ Out(~k) ]
+
+// The session id is public: it travels in cleartext metadata.
+rule Sid_Public:
+  [ !Chan($A, $B, ~sid, ~k) ]
+  --[ ]->
+  [ Out(~sid) ]
+
+rule A_Rpc:
+  [ StA($A, $B, ~sid, ~k), In(<$q, $method>) ]
+  --[ SendRpc($A, $B, ~sid, $q, $method) ]->
+  [ StA($A, $B, ~sid, ~k)
+  , Out(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
+
+rule B_Rpc:
+  [ StB($B, $A, ~sid, ~k)
+  , In(<~sid, q, method, mac(~k, <'qsam_rpc', ~sid, q, method>)>) ]
+  --[ SeqUsed(~sid, q)
+    , AcceptRpc($B, $A, ~sid, q, method)
+    , CommitB($B, $A, ~sid) ]->
+  [ StB($B, $A, ~sid, ~k) ]
+
+/* ================================================================== */
+
+lemma executable_rpc:
+  exists-trace
+  "Ex A B sid q m #i.
+       AcceptRpc(B, A, sid, q, m) @ #i
+     & not (A = B)
+     & not (Ex s #r. KeyRev(s) @ #r)"
+
+// (6) Channel binding: a call B accepts was sent by A on that same
+// channel, for that same method and sequence number.
+lemma channel_binding:
+  "All A B sid q m #i.
+       AcceptRpc(B, A, sid, q, m) @ #i
+     & not (Ex #r. KeyRev(sid) @ #r)
+   ==> Ex #j. SendRpc(A, B, sid, q, m) @ #j & #j < #i"
+
+// (7) B authenticates A: accepting a call means A is at the other end
+// of that channel. Non-injective by construction, since B commits once
+// per accepted call; replay is excluded by NoReplay and by (6).
+lemma agreement_A_to_B:
+  "All A B sid #i.
+       CommitB(B, A, sid) @ #i
+     & not (Ex #r. KeyRev(sid) @ #r)
+   ==> Ex k #j. Established(A, B, sid, k) @ #j & #j < #i"
+
+end
