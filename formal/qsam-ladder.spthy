@@ -25,10 +25,21 @@ rule Enrol:
   [ !Ltk($S, ~dk), !Cred($S, kempk(~dk)), Out(kempk(~dk)) ]
 
 #ifdef FORGE
+// A dishonest or compromised issuer binds an identity to a key the
+// adversary generated and holds.
 rule Cred_Forged:
-  [ In(kempk(sk)) ]
+  [ Fr(~dk) ]
   --[ CredForged($S) ]->
-  [ !Cred($S, kempk(sk)) ]
+  [ !Cred($S, kempk(~dk)), Out(~dk) ]
+
+// ... or rebinds an identity to a key already in circulation,
+// including an honest party's: the unknown-key-share case. Taking the
+// key from an existing credential rather than from the network keeps
+// every variable derivable from the premises.
+rule Cred_Rebound:
+  [ !Cred($T, ek) ]
+  --[ CredForged($S) ]->
+  [ !Cred($S, ek) ]
 #endif
 
 #ifdef REVEAL

@@ -37,6 +37,17 @@ else
 fi
 
 : > "$OUT"
+
+# Wellformedness first. A "failed to derive" warning means a rule binds
+# a variable by pattern matching that the prover cannot construct, and
+# that alone can stop every proof from terminating.
+wf=$(tamarin-prover formal/qsam.spthy 2>&1 | sed -n '/WARNING: the following wellformedness/,/^\*\//p')
+if [ -n "$wf" ]; then
+  echo "--- wellformedness warnings ---"; echo "$wf"; echo "-------------------------------"
+else
+  echo "wellformedness: clean"
+fi
+
 for L in $LEMMAS; do
   printf '=== %-32s ' "$L"
   s=$(date +%s)

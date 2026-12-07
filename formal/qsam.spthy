@@ -23,9 +23,10 @@ begin
   modelled, so the result holds for any issuer, which is what QSAM5
   demonstrates empirically for ML-DSA-44/65/87 and Ed25519, and for a
   threshold issuer such as QTIM. A compromised or dishonest issuer is
-  modelled by Cred_Forged, which lets the adversary bind any identity
-  to any encapsulation key already in circulation -- including an
-  honest party's, which is the unknown-key-share case.
+  modelled by Cred_Forged and Cred_Rebound, which let the adversary
+  bind any identity to a key it generated, or to a key already in
+  circulation -- including an honest party's, the unknown-key-share
+  case.
 
   TLS: a session contributes one thing, a fresh exporter secret shared
   by its two endpoints (RFC 8446 Section 7.5). The model grants TLS no
@@ -62,14 +63,21 @@ rule Enrol:
   --[ Enrolled($S, kempk(~dk)) ]->
   [ !Ltk($S, ~dk), !Cred($S, kempk(~dk)), Out(kempk(~dk)) ]
 
-// A dishonest or compromised issuer binds an identity to an
-// encapsulation key of the adversary's choosing. The key must be
-// well formed; it need not be one the adversary holds the private
-// part of, so binding one identity to another's key is included.
+// A dishonest or compromised issuer binds an identity to a key the
+// adversary generated and holds.
 rule Cred_Forged:
-  [ In(kempk(sk)) ]
+  [ Fr(~dk) ]
   --[ CredForged($S) ]->
-  [ !Cred($S, kempk(sk)) ]
+  [ !Cred($S, kempk(~dk)), Out(~dk) ]
+
+// ... or rebinds an identity to a key already in circulation,
+// including an honest party's: the unknown-key-share case. Taking the
+// key from an existing credential rather than from the network keeps
+// every variable derivable from the premises.
+rule Cred_Rebound:
+  [ !Cred($T, ek) ]
+  --[ CredForged($S) ]->
+  [ !Cred($S, ek) ]
 
 rule Reveal_Ltk:
   [ !Ltk($S, ~dk) ]
