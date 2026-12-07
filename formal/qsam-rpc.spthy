@@ -75,9 +75,18 @@ lemma executable_rpc:
      & not (A = B)
      & not (Ex s #r. KeyRev(s) @ #r)"
 
+// The channel key stays secret unless it is revealed. Proved first and
+// reused: without it, both lemmas below must re-derive the same fact
+// inside their own proofs.
+lemma key_secret [reuse]:
+  "All A B sid k #i.
+       Established(A, B, sid, k) @ #i
+     & not (Ex #r. KeyRev(sid) @ #r)
+   ==> not (Ex #j. K(k) @ #j)"
+
 // (6) Channel binding: a call B accepts was sent by A on that same
 // channel, for that same method and sequence number.
-lemma channel_binding:
+lemma channel_binding [use_induction]:
   "All A B sid q m #i.
        AcceptRpc(B, A, sid, q, m) @ #i
      & not (Ex #r. KeyRev(sid) @ #r)
@@ -86,7 +95,7 @@ lemma channel_binding:
 // (7) B authenticates A: accepting a call means A is at the other end
 // of that channel. Non-injective by construction, since B commits once
 // per accepted call; replay is excluded by NoReplay and by (6).
-lemma agreement_A_to_B:
+lemma agreement_A_to_B [use_induction]:
   "All A B sid #i.
        CommitB(B, A, sid) @ #i
      & not (Ex #r. KeyRev(sid) @ #r)
