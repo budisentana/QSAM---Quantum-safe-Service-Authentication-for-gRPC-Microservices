@@ -177,18 +177,39 @@ unchanged because it emits standard ML-DSA-65 signatures.
 
 ### QSAM6 formal analysis (`formal/`)
 
-Tamarin 1.12.0, Maude 3.5.1. Six of eight lemmas machine-checked,
-including every property of the handshake: key secrecy, injective
-agreement of A on B, TLS-exporter binding, executability, plus
-agreement of B on A and executability in the per-RPC layer. Two
-per-RPC lemmas (key secrecy and channel binding) exhausted a 3.5 GB
-heap rather than returning a counterexample. Details, timings, the
-informal argument for the two, and the reason the model is split into
-two theories are in `formal/README.md`.
+Tamarin 1.12.0, Maude 3.5.1. Every security property is machine-checked
+over the real handshake with real derived keys:
 
-Adversary model: controls the network, may be either endpoint of the
-TLS session, may reveal long-term decapsulation keys, may forge or
-rebind credentials.
+| Property | Lemma | Theory |
+| --- | --- | --- |
+| Key secrecy, A's side | `secrecy_channel_key` | handshake |
+| Key secrecy, B's side | `secrecy_channel_key_B` | handshake |
+| A authenticates B, injectively | `injective_agreement_B_to_A` | handshake |
+| B authenticates A | `agreement_A_to_B` | bauth |
+| Channel binding | `channel_binding` | bauth |
+| TLS exporter binding | `tls_exporter_binding` | handshake |
+
+Plus executability checks in each theory. Adversary: controls the
+network, may be either endpoint of the TLS session, may reveal
+long-term decapsulation keys, may forge or rebind credentials.
+
+B gets no explicit proof of A's identity during the handshake, so
+B-side authentication rests on `secrecy_channel_key_B` -- the key B
+derives in a session naming A is unknown to the adversary -- which is
+what makes the first valid tag authenticate A. `agreement_A_to_B`
+states that directly.
+
+**What is not covered.** The `bauth` theory models one call per
+channel; its per-call rules consume their session state rather than
+looping. Protection against replaying a tag *within* a channel
+therefore rests on the sequence window of spec Section 5.3, which is
+not machine-checked. The `rpc` theory does model the loop and the
+window, but two of its lemmas exhausted a 3.5 GB heap, and its
+`composition_session_exists` is vacuous by construction. Say this
+plainly; do not cite the rpc theory as a result.
+
+Timings and the reason the model is split across theories are in
+`formal/README.md`.
 
 ## Positioning
 
