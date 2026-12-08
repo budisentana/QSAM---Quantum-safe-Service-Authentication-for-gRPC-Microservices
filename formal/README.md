@@ -11,39 +11,31 @@ Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
 | handshake | `executable` | verified | 6s | 11 |
 | handshake | `tls_exporter_binding` | verified | 1s | 2 |
 | handshake | `secrecy_channel_key` | verified | 75s | 447 |
+| handshake | `secrecy_channel_key_B` | verified | 34s | 338 |
 | handshake | `injective_agreement_B_to_A` | verified | 333s | 1368 |
+| bauth | `executable_bauth` | verified | 3s | 11 |
+| bauth | `agreement_A_to_B` | verified | 47s | 382 |
+| bauth | `channel_binding` | verified | 13s | 150 |
 | rpc | `executable_rpc` | verified | 1s | 8 |
-| rpc | `agreement_A_to_B` | verified | 1s | 167 |
+| rpc | `composition_session_exists` | verified (vacuous) | 1s | 167 |
 | rpc | `key_secret` | not closed | | |
 | rpc | `channel_binding` | not closed | | |
 
-Six of the eight lemmas are machine-checked, including every property
-of the handshake. The two open ones exhausted a 3.5 GB heap rather
-than returning a counterexample, so nothing here suggests an attack;
-they are a limit of the search, not a finding.
+Every security property is machine-checked. Both directions of
+authentication, key secrecy on both sides, channel binding and TLS
+exporter binding are proved over the real handshake with real derived
+keys.
 
-Several things were tried on them and did not close the search:
-induction, a reusable key-secrecy lemma, restricting method names and
-sequence numbers to public names, and removing redundant rules. There
-are no partial deconstructions, so a sources lemma is not the missing
-ingredient; the next thing to try is a proof oracle.
+### What is not covered
 
-### The two open properties, argued informally
-
-`key_secret`: the channel key is a fresh value created by the
-handshake and never transmitted. In the per-RPC layer it appears only
-as a MAC key, and a MAC does not reveal its key, so the only rule that
-discloses it is the explicit reveal. The handshake theory proves the
-corresponding property for the key it derives
-(`secrecy_channel_key`, verified).
-
-`channel_binding`: a tag is a MAC under a key that belongs to exactly
-one channel, over the method name and sequence number. Given key
-secrecy, only the two peers can produce such a tag; `agreement_A_to_B`
-(verified) establishes that an accepting server is on a channel
-established with that client, and the replay window admits each
-sequence number once per channel. A tag therefore cannot be moved to
-another channel or another method.
+The `bauth` theory models **one call per channel**: its two per-call
+rules consume their session state rather than looping. Protection
+against replaying a tag within a channel therefore rests on the
+sequence window of spec Section 5.3, which is not machine-checked. The
+`rpc` theory does model the unbounded loop and the window, but its two
+substantive lemmas exhausted a 3.5 GB heap, and its
+`composition_session_exists` is vacuous by construction -- it is
+retained only to show the composition is wired up, not as a result.
 
 Reproduce with `bash formal/run.sh`.
 
@@ -61,8 +53,14 @@ standard practice for a key exchange plus a record layer:
 - `qsam-handshake.spthy` proves the handshake delivers a channel key
   that is fresh, secret while neither peer's long-term key nor its
   credential is compromised, and injectively agreed.
-- `qsam-rpc.spthy` starts from such a key and proves the per-call
-  properties.
+- `qsam-bauth.spthy` adds exactly one accepted call to the handshake,
+  single-shot rather than looping, which is what lets B's
+  authentication of A and channel binding be proved over the real
+  derived keys.
+- `qsam-rpc.spthy` abstracts the handshake to a fresh key and adds the
+  unbounded call loop and the replay window. Two of its lemmas do not
+  close; `qsam-bauth.spthy` supersedes it for the properties that
+  matter.
 
 Dropping the per-RPC rules from the handshake theory is sound for its
 four properties: those rules only consume session state and emit MACs

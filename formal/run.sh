@@ -24,7 +24,7 @@ RTSOPTS=${RTSOPTS:-"-N1 -M3500M"}
 read -r -a RTS <<< "+RTS $RTSOPTS -RTS"
 OUT=formal/qsam-proof.txt
 # theory:lemma pairs, cheapest first
-DEFAULT="handshake:executable handshake:tls_exporter_binding handshake:secrecy_channel_key handshake:secrecy_channel_key_B handshake:injective_agreement_B_to_A bauth:executable_bauth bauth:agreement_A_to_B bauth:channel_binding rpc:executable_rpc rpc:key_secret rpc:channel_binding rpc:agreement_A_to_B"
+DEFAULT="handshake:executable handshake:tls_exporter_binding handshake:secrecy_channel_key handshake:secrecy_channel_key_B handshake:injective_agreement_B_to_A bauth:executable_bauth bauth:agreement_A_to_B bauth:channel_binding rpc:executable_rpc rpc:composition_session_exists rpc:key_secret rpc:channel_binding"
 LEMMAS=${*:-$DEFAULT}
 
 command -v tamarin-prover >/dev/null || {

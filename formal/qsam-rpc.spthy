@@ -88,10 +88,11 @@ lemma channel_binding [use_induction]:
      & not (Ex #r. KeyRev(sid) @ #r)
    ==> Ex #j. SendRpc(A, B, sid, q, m) @ #j & #j < #i"
 
-// (7) B authenticates A: accepting a call means A is at the other end
-// of that channel. Non-injective by construction, since B commits once
-// per accepted call; replay is excluded by NoReplay and by (6).
-lemma agreement_A_to_B [use_induction]:
+// (7) NOT an authentication result. Session_Established hands B a
+// state already naming A, so this holds by construction and only
+// confirms the composition is wired up. B's authentication of A is
+// proved in qsam-bauth.spthy, over the real handshake.
+lemma composition_session_exists [use_induction]:
   "All A B sid #i.
        CommitB(B, A, sid) @ #i
      & not (Ex #r. KeyRev(sid) @ #r)
