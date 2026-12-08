@@ -77,8 +77,8 @@ A deployment that cached verification results per token would close
 much of the latency and throughput gap. The byte overhead (+3.7 kB per
 call) is unavoidable regardless, and the slow-link results below are
 bytes-bound rather than CPU-bound, so those are the robust claims.
-Either add a cached-verifier B2 variant, or state this limitation
-plainly and lead on bytes. The pattern holds at 1 KiB and 16 KiB
+Decided: no further experiments. State the limitation plainly and lead
+the per-call section on bytes rather than latency. The pattern holds at 1 KiB and 16 KiB
 payloads: QSAM +16-19 us and +52-79 B throughout.
 
 Reproducibility: an independent run two days earlier
@@ -111,12 +111,12 @@ credential cache. Without it, QSAM beats B1 by 4.2%, 2.7%, 2.2% and
 1.1% at the four quotas (200 pods: 2,480.8 ms against 2,590.5 ms at
 25%). Meanwhile B1 and B2 have no equivalent mechanism available,
 because their identity check happens inside TLS and TLS session
-resumption is switched off for every system. The fair experiment
-enables a client session cache for all systems, so B1 and B2 can skip
-certificate verification on reconnect too. Until that is run, report
-QSAM-nocache as the headline and present the cache as a separate,
-clearly labelled optimisation that benefits restarting pods but not
-newly scaled-out ones.
+resumption is switched off for every system. The fair experiment would enable a client session cache for all
+systems, so B1 and B2 could skip certificate verification on reconnect
+too. Decided: not run. Report QSAM-nocache as the headline, present
+the cache as a separate, clearly labelled optimisation that benefits
+restarting pods but not newly scaled-out ones, and name the missing
+experiment in the limitations.
 
 Caveats: background-traffic impact is a secondary result only, since
 each storm window contains only 35-170 background calls; report p99
@@ -249,6 +249,13 @@ whether the channel binding is tight. The verified lemmas answer it.
 - No TLS session resumption anywhere, which disadvantages B1 and B2 in
   the storm experiment (above).
 - B2's per-call CPU is uncached signature verification (above).
+
+## Settled: no further experiments
+
+Two fairness improvements were considered and deliberately not run: a
+cached-verifier B2 variant, and the storm experiment with TLS session
+resumption enabled for every system. Both are named in the limitations
+instead. Do not propose them again.
 
 ## Open decisions
 
