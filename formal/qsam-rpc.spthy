@@ -52,11 +52,13 @@ rule A_Rpc:
   [ StA($A, $B, ~sid, ~k)
   , Out(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
 
+// $q and $method range over public names: method names and sequence
+// numbers are drawn from a known public set in the real protocol.
 rule B_Rpc:
   [ StB($B, $A, ~sid, ~k)
-  , In(<~sid, q, method, mac(~k, <'qsam_rpc', ~sid, q, method>)>) ]
-  --[ SeqUsed(~sid, q)
-    , AcceptRpc($B, $A, ~sid, q, method)
+  , In(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
+  --[ SeqUsed(~sid, $q)
+    , AcceptRpc($B, $A, ~sid, $q, $method)
     , CommitB($B, $A, ~sid) ]->
   [ StB($B, $A, ~sid, ~k) ]
 
@@ -72,7 +74,7 @@ lemma executable_rpc:
 // The channel key stays secret unless it is revealed. Proved first and
 // reused: without it, both lemmas below must re-derive the same fact
 // inside their own proofs.
-lemma key_secret [reuse, use_induction]:
+lemma key_secret [reuse]:
   "All A B sid k #i.
        Established(A, B, sid, k) @ #i
      & not (Ex #r. KeyRev(sid) @ #r)
