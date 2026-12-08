@@ -288,8 +288,8 @@ checks.
   impersonate B to others and may be able to impersonate others to B.
   To be analysed in the formal model; mitigations are open.
 - **No non-repudiation.** A MAC proves the caller to B only, not to a
-  third party. Settings that need audit evidence need an occasional
-  signed record (measured as an ablation).
+  third party. Settings that need audit evidence would need an
+  occasional signed record. Not implemented and not measured.
 - **Issuer trust.** A compromised issuer can enrol a fake service.
   Using a threshold issuer such as QTIM reduces this risk but is not
   required.

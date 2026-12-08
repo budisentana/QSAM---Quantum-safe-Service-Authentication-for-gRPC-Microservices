@@ -191,7 +191,25 @@ lemma secrecy_channel_key:
      & not (Ex #r. CredForged(B) @ #r)
    ==> not (Ex #j. K(k) @ #j)"
 
-// (3) A authenticates B: injective agreement on the transcript.
+// (3) B's side. B gets no explicit proof of A's identity during the
+// handshake, so there is nothing for it to agree on until the first
+// tag arrives. What the handshake does give it is this: the key B
+// derives in a session naming A is unknown to the adversary unless A's
+// own key or credential is compromised. Only the holder of dk_A can
+// derive it, which is what makes a valid tag authenticate A. This is
+// the substance of the implicit client authentication; agreement_A_to_B
+// in qsam-rpc.spthy holds by construction there and carries the
+// composition, not the authentication.
+lemma secrecy_channel_key_B:
+  "All A B th sid k x #i.
+       SessionB(B, A, th, sid, k, x) @ #i
+     & not (Ex #r. LtkRev(A) @ #r)
+     & not (Ex #r. LtkRev(B) @ #r)
+     & not (Ex #r. CredForged(A) @ #r)
+     & not (Ex #r. CredForged(B) @ #r)
+   ==> not (Ex #j. K(k) @ #j)"
+
+// (4) A authenticates B: injective agreement on the transcript.
 lemma injective_agreement_B_to_A:
   "All A B th #i.
        CommitA(A, B, th) @ #i

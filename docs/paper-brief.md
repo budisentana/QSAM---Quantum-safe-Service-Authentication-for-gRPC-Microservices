@@ -33,7 +33,11 @@ Go 1.27.4 (ML-DSA arrived in `crypto/mldsa`, and ML-DSA certificates in
 is why this is implementable in pure Go today). Ubuntu, one machine,
 client and server in separate processes in separate network namespaces
 joined by a veth pair, pinned to disjoint cores (client 4-7),
-performance governor, turbo off. Five repetitions unless stated.
+performance governor, turbo off. Three repetitions for QSAM1/QSAM2,
+five storms per condition for QSAM3, three repetitions for QSAM4, five
+for the micro-benchmarks. No TLS session resumption is configured for
+any system: Go's client session cache is left nil, so every reconnect
+is a full handshake throughout.
 
 ## Results
 
@@ -43,11 +47,15 @@ Run folders under `data/`, each with `summary.md`.
 
 Setup, per connection:
 
-| | p50 latency | server CPU | bytes C->S |
-| --- | ---: | ---: | ---: |
-| QSAM | 4.08 ms | 2.72 ms | 7,755 B |
-| B1 | 4.75 ms | 3.03 ms | 10,647 B |
-| B2 | 5.18 ms | 3.38 ms | 14,323 B |
+| | p50 latency | server CPU | bytes C->S | bytes S->C | total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QSAM | 4.08 ms | 2.72 ms | 7,755 B | 11,754 B | 19,509 B |
+| B1 | 4.75 ms | 3.03 ms | 10,647 B | 10,553 B | 21,200 B |
+| B2 | 5.18 ms | 3.38 ms | 14,323 B | 10,553 B | 24,876 B |
+
+Report both directions. QSAM sends 27% fewer bytes client-to-server but
+*more* back, so the honest headline is 8% fewer total bytes than B1 and
+22% fewer than B2 -- not 27%.
 
 The credential cache saves about 0.37 ms of server CPU per setup
 (QSAM without it: 3.09 ms).
@@ -59,7 +67,18 @@ Per RPC, added over B1, 0 B payload:
 | QSAM | +15.5 us | +66 B | 30,452 calls/s |
 | B2 | +421 us | +3,701 B | 3,098 calls/s |
 
-(B1 itself: 42,656 calls/s.) The pattern holds at 1 KiB and 16 KiB
+(B1 itself: 42,656 calls/s.)
+
+**Important caveat.** B2 re-verifies the token on every call: the
+verifier in `baselines/bearer/token.go` calls `Verify` per request with
+no verification cache, and ML-DSA-65 verification alone is 279 us, so
+roughly two thirds of B2's +421 us is uncached signature verification.
+A deployment that cached verification results per token would close
+much of the latency and throughput gap. The byte overhead (+3.7 kB per
+call) is unavoidable regardless, and the slow-link results below are
+bytes-bound rather than CPU-bound, so those are the robust claims.
+Either add a cached-verifier B2 variant, or state this limitation
+plainly and lead on bytes. The pattern holds at 1 KiB and 16 KiB
 payloads: QSAM +16-19 us and +52-79 B throughout.
 
 Reproducibility: an independent run two days earlier
@@ -85,9 +104,19 @@ pods are ready again after a simultaneous reconnect, 200 pods:
 | 200% | 393 | 457 | 347 | -12% | -24% |
 
 Same ordering at 50 and 100 pods. Zero failed or timed-out reconnects
-across all 7,200. Most of QSAM's lead comes from the credential cache
-(without it, 2,481 ms at 25%/200, about level with B1) — so say that
-restarting pods benefit and newly scaled-out pods do not.
+across all 7,200.
+
+**The comparison is not yet fair.** Almost all of QSAM's lead is its
+credential cache. Without it, QSAM beats B1 by 4.2%, 2.7%, 2.2% and
+1.1% at the four quotas (200 pods: 2,480.8 ms against 2,590.5 ms at
+25%). Meanwhile B1 and B2 have no equivalent mechanism available,
+because their identity check happens inside TLS and TLS session
+resumption is switched off for every system. The fair experiment
+enables a client session cache for all systems, so B1 and B2 can skip
+certificate verification on reconnect too. Until that is run, report
+QSAM-nocache as the headline and present the cache as a separate,
+clearly labelled optimisation that benefits restarting pods but not
+newly scaled-out ones.
 
 Caveats: background-traffic impact is a secondary result only, since
 each storm window contains only 35-170 background calls; report p99
@@ -109,8 +138,14 @@ and saves about 3.7 kB and 0.42 ms on every call thereafter.
   second.
 - On slow, short-delay links QSAM sets up *faster* than B1 (1 Mbit/s,
   1 ms: 187.6 ms against 198.4 ms), because it sends fewer bytes.
-- Break-even: about 47 calls on a 20 ms RTT link, about 473 calls at
-  200 ms RTT, immediate on slow links. This deserves its own figure.
+- Break-even against B2, computed within single network cells at
+  100 Mbit/s and no loss: at 20 ms RTT, QSAM pays 19.3 ms more at setup
+  (106.7 against 87.4) and saves 0.57 ms per call (20.62 against
+  21.19), so it breaks even after about **34 calls**. At 200 ms RTT:
+  199.3 ms extra, 0.54 ms saved, about **369 calls**. On slow links it
+  is ahead immediately. This deserves its own figure. Do not mix
+  loopback per-call savings with networked setup deltas, which gives
+  the wrong answer.
 
 Caveats: setup p99 under 1% loss reflects TCP retransmission timeouts,
 not the protocols — report p50 and the share of setups delayed past
@@ -181,14 +216,18 @@ whether the channel binding is tight. The verified lemmas answer it.
 
 ## Limitations to state openly
 
-- A MAC gives no non-repudiation. Audit-heavy deployments need an
-  occasional signed record; measured as an ablation.
+- A MAC gives no non-repudiation. Audit-heavy deployments would need an
+  occasional signed record. Not implemented, not measured -- say so
+  rather than implying it was evaluated.
 - Key-compromise impersonation is not claimed, and the lemmas exclude
   it explicitly.
 - Forward secrecy is inherited from TLS and is not modelled.
 - B retains an ML-DSA-65 TLS certificate, so it still pays one
   signature per connection; KEMTLS avoids this and QSAM does not.
 - One machine with split processes, not a real cluster.
+- No TLS session resumption anywhere, which disadvantages B1 and B2 in
+  the storm experiment (above).
+- B2's per-call CPU is uncached signature verification (above).
 
 ## Open decisions
 
