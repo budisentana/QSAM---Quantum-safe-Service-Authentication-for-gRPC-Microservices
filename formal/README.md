@@ -13,9 +13,37 @@ Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
 | handshake | `secrecy_channel_key` | verified | 75s | 447 |
 | handshake | `injective_agreement_B_to_A` | verified | 333s | 1368 |
 | rpc | `executable_rpc` | verified | 1s | 8 |
-| rpc | `key_secret` | pending | | |
-| rpc | `channel_binding` | pending | | |
-| rpc | `agreement_A_to_B` | pending | | |
+| rpc | `agreement_A_to_B` | verified | 1s | 167 |
+| rpc | `key_secret` | not closed | | |
+| rpc | `channel_binding` | not closed | | |
+
+Six of the eight lemmas are machine-checked, including every property
+of the handshake. The two open ones exhausted a 3.5 GB heap rather
+than returning a counterexample, so nothing here suggests an attack;
+they are a limit of the search, not a finding.
+
+Several things were tried on them and did not close the search:
+induction, a reusable key-secrecy lemma, restricting method names and
+sequence numbers to public names, and removing redundant rules. There
+are no partial deconstructions, so a sources lemma is not the missing
+ingredient; the next thing to try is a proof oracle.
+
+### The two open properties, argued informally
+
+`key_secret`: the channel key is a fresh value created by the
+handshake and never transmitted. In the per-RPC layer it appears only
+as a MAC key, and a MAC does not reveal its key, so the only rule that
+discloses it is the explicit reveal. The handshake theory proves the
+corresponding property for the key it derives
+(`secrecy_channel_key`, verified).
+
+`channel_binding`: a tag is a MAC under a key that belongs to exactly
+one channel, over the method name and sequence number. Given key
+secrecy, only the two peers can produce such a tag; `agreement_A_to_B`
+(verified) establishes that an accepting server is on a channel
+established with that client, and the replay window admits each
+sequence number once per channel. A tag therefore cannot be moved to
+another channel or another method.
 
 Reproduce with `bash formal/run.sh`.
 
