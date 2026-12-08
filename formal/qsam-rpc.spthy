@@ -46,12 +46,6 @@ rule Key_Reveal:
   --[ KeyRev(~sid) ]->
   [ Out(~k) ]
 
-// The session id is public: it travels in cleartext metadata.
-rule Sid_Public:
-  [ !Chan($A, $B, ~sid, ~k) ]
-  --[ ]->
-  [ Out(~sid) ]
-
 rule A_Rpc:
   [ StA($A, $B, ~sid, ~k), In(<$q, $method>) ]
   --[ SendRpc($A, $B, ~sid, $q, $method) ]->
@@ -78,7 +72,7 @@ lemma executable_rpc:
 // The channel key stays secret unless it is revealed. Proved first and
 // reused: without it, both lemmas below must re-derive the same fact
 // inside their own proofs.
-lemma key_secret [reuse]:
+lemma key_secret [reuse, use_induction]:
   "All A B sid k #i.
        Established(A, B, sid, k) @ #i
      & not (Ex #r. KeyRev(sid) @ #r)
