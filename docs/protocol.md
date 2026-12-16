@@ -222,6 +222,24 @@ holds:
 The new handshake produces a new `sid`. B accepts tags under the old
 `sid` for a grace period of 5 s, then deletes it.
 
+### 6.1 Limits enforced by the server
+
+B does not rely on A to rekey. For each session it rejects a call,
+with the same `UNAUTHENTICATED` error as any other failure, when:
+
+- the session is older than the server's maximum session age (default
+  `T_max` + 10 minutes);
+- A's credential has expired: the current time is past `not_after` plus
+  the clock skew of Section 3.3;
+- the session has already accepted the server's maximum number of calls
+  (default 2 x `N_max`).
+
+The defaults sit above A's rekey thresholds, so a client with default
+settings rekeys before reaching them. A client that does not rekey
+loses its session at the server's limits instead of keeping it for as
+long as the TLS connection stays open. Revocation of credentials before
+`not_after` is not part of this specification.
+
 ## 7. Service definition (sketch)
 
 ```proto
@@ -305,6 +323,7 @@ checks.
 | B0 | TLS 1.3, ECDSA P-256 mTLS | ES256 JWT |
 | B1 | TLS 1.3 hybrid key exchange, ML-DSA-65 mTLS | none (mTLS identity) |
 | B2 | TLS 1.3 hybrid key exchange, ML-DSA-65 mTLS | ML-DSA-65 bearer token |
+| B3 | as B2 | ML-DSA-65 bearer token; the server caches verified tokens, so a reused token's signature is checked once |
 | QSAM | TLS 1.3 hybrid key exchange, server-only | QSAM handshake + 32 B tag |
 
 ## 11. Open questions for review

@@ -54,6 +54,7 @@ sudo scripts/netbench/split-run.sh -out data  # full run, no netem
 sudo scripts/netbench/qsam4.sh                # QSAM4 sweep (2.5 to 3 h)
 sudo scripts/netbench/qsam3.sh                # QSAM3 storms (45 to 60 min)
 sudo scripts/netbench/qsam5.sh                # QSAM5 issuers (about 2.5 min)
+sudo scripts/netbench/qsam7.sh                # QSAM7 cached-token baseline B3 (about 1.5 h)
 sudo scripts/netbench/netns.sh down
 ```
 
@@ -159,11 +160,31 @@ The client stays pinned to 2 hardware threads with no quota; the client
 CPU per storm in the tables shows when the client, not the server, is
 the limit.
 
+## QSAM7: cached token verification (B3) and server-enforced limits
+
+`scripts/netbench/qsam7.sh` adds baseline B3, an ML-DSA-65 bearer
+token whose server caches verified tokens (`bearer.CachingValidator`),
+and repeats three earlier measurements with it, next to B1, B2 and
+QSAM:
+
+1. the split run with no netem (as QSAM1/QSAM2): setup, and per-RPC
+   cost for 0 B, 1 KiB and 16 KiB payloads, 3 repetitions;
+2. the QSAM4 network grid without loss: delays 1, 10, 50 and 100 ms and
+   rates 1, 10 and 100 Mbit/s;
+3. reconnect storms (as QSAM3) with 50 and 200 pods at server CPU
+   quotas of 25, 50, 100 and 200 %, with QSAM-nocache.
+
+QSAM in these runs also has the server-enforced session limits of spec
+Section 6.1, which are on by default, so the first part shows their
+per-call cost. Results go to `data/qsam7-<ts>/` (`split/`, `net/`,
+`storm/`); `python3 analysis/qsam7.py data/qsam7-<ts>` writes
+`summary.md` there.
+
 ## Systems
 
 | Name | What |
 | --- | --- |
-| B0, B1, B2 | Baselines (spec Section 10) |
+| B0, B1, B2, B3 | Baselines (spec Section 10); B3 is B2 with a server cache of verified tokens (QSAM7) |
 | QSAM | Default mode, cred_B from the registry |
 | QSAM-fetch | cred_B fetched with Credentials/Get (Section 5.4) |
 | QSAM-nocache | Server credential cache off (QSAM's default is on) |

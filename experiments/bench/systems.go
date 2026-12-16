@@ -197,7 +197,7 @@ type QSAMVariant struct {
 	Issuer string
 }
 
-// Systems returns B0, B1, B2 and the given QSAM variants.
+// Systems returns B0, B1, B2, B3 and the given QSAM variants.
 func (f *Fixture) Systems(variants []QSAMVariant) []System {
 	pqSrvTLS := func() grpc.ServerOption {
 		return grpc.Creds(credentials.NewTLS(b1.ServerTLSConfig(f.pqServer, f.pqCA.Pool())))
@@ -232,6 +232,19 @@ func (f *Fixture) Systems(variants []QSAMVariant) []System {
 			Description: "TLS 1.3 X25519MLKEM768, ML-DSA-65 mTLS, ML-DSA-65 JWT",
 			ServerOptions: func() ([]grpc.ServerOption, func(*grpc.Server), error) {
 				return append([]grpc.ServerOption{pqSrvTLS()}, b2.ServerOptions(f.mlVal)...), none, nil
+			},
+			DialOptions: func() ([]grpc.DialOption, error) {
+				return append([]grpc.DialOption{pqCliTLS()}, b2.DialOptions(f.mlSrc)...), nil
+			},
+		},
+		{
+			// B3 (added for QSAM7): B2 with a server cache of verified
+			// tokens, so the reused token's signature is checked once.
+			Name:        "B3",
+			Description: "TLS 1.3 X25519MLKEM768, ML-DSA-65 mTLS, ML-DSA-65 JWT, server caches verified tokens",
+			ServerOptions: func() ([]grpc.ServerOption, func(*grpc.Server), error) {
+				v := bearer.NewCachingValidator(f.mlVal, 0)
+				return append([]grpc.ServerOption{pqSrvTLS()}, bearer.ServerOptions(v)...), none, nil
 			},
 			DialOptions: func() ([]grpc.DialOption, error) {
 				return append([]grpc.DialOption{pqCliTLS()}, b2.DialOptions(f.mlSrc)...), nil

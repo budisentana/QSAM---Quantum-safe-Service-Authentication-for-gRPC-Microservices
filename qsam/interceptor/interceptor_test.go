@@ -442,3 +442,101 @@ func tagWith(s *handshake.ClientSession, seq uint64, method string) []byte {
 	t := s.Tag(seq, method, nil)
 	return t[:]
 }
+
+// noRekey is a client configuration that never rekeys on its own, to
+// test the limits the server enforces regardless of the client.
+var noRekey = handshake.ClientConfig{MaxAge: 1000 * time.Hour, MaxCalls: 1 << 40, ExpiryMargin: time.Nanosecond}
+
+func TestServerEnforcesMaxSessionAge(t *testing.T) {
+	s := newSetup(t, handshake.ServerConfig{MaxSessionAge: time.Hour})
+	ctx := ctxT(t)
+	c := s.env.NewClient(s.a, noRekey)
+	cc := s.env.Dial(s.server.Addr, c)
+	if err := check(ctx, cc); err != nil {
+		t.Fatal(err)
+	}
+	s.env.Clock.Advance(time.Hour - time.Second)
+	if err := check(ctx, cc); err != nil {
+		t.Fatalf("before the server's limit: %v", err)
+	}
+	s.env.Clock.Advance(time.Second)
+	if err := check(ctx, cc); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("at the server's limit: err = %v, want Unauthenticated", err)
+	}
+	if c.Handshakes() != 1 {
+		t.Fatalf("handshakes = %d, want 1 (the client must not have rekeyed)", c.Handshakes())
+	}
+}
+
+func TestServerDefaultLimitsAboveClientDefaults(t *testing.T) {
+	if handshake.DefaultServerMaxSessionAge <= handshake.DefaultMaxAge {
+		t.Error("server age limit must exceed the client's rekey age")
+	}
+	if handshake.DefaultServerMaxCalls <= handshake.DefaultMaxCalls {
+		t.Error("server call limit must exceed the client's rekey count")
+	}
+	// A default client rekeys before a default server rejects anything.
+	s := newSetup(t, handshake.ServerConfig{})
+	ctx := ctxT(t)
+	c := s.env.NewClient(s.a, handshake.ClientConfig{})
+	cc := s.env.Dial(s.server.Addr, c)
+	for i := 0; i < 3; i++ {
+		if err := check(ctx, cc); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+		s.env.Clock.Advance(handshake.DefaultMaxAge)
+	}
+	if c.Handshakes() != 3 {
+		t.Fatalf("handshakes = %d, want 3", c.Handshakes())
+	}
+}
+
+func TestServerEnforcesClientCredentialExpiry(t *testing.T) {
+	env := qsamtest.New(t)
+	// A's credential expires 30 minutes from now.
+	a := env.IdentityValid(env.Issuer, qsamtest.ClientID, env.Start.Add(-time.Hour), env.Start.Add(30*time.Minute))
+	srv := env.StartServer(env.Identity(env.Issuer, qsamtest.ServerID), handshake.ServerConfig{})
+	ctx := ctxT(t)
+	c := env.NewClient(a, noRekey)
+	cc := env.Dial(srv.Addr, c)
+	if err := check(ctx, cc); err != nil {
+		t.Fatal(err)
+	}
+	env.Clock.Advance(30*time.Minute + credential.ClockSkew)
+	if err := check(ctx, cc); err != nil {
+		t.Fatalf("at not_after + skew: %v", err)
+	}
+	env.Clock.Advance(time.Second)
+	if err := check(ctx, cc); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("after not_after + skew: err = %v, want Unauthenticated", err)
+	}
+}
+
+func TestServerEnforcesMaxSessionCalls(t *testing.T) {
+	s := newSetup(t, handshake.ServerConfig{MaxSessionCalls: 3})
+	ctx := ctxT(t)
+	c := s.env.NewClient(s.a, noRekey)
+	cc := s.env.Dial(s.server.Addr, c)
+	for i := 0; i < 3; i++ {
+		if err := check(ctx, cc); err != nil {
+			t.Fatalf("call %d: %v", i, err)
+		}
+	}
+	if err := check(ctx, cc); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("call 4: err = %v, want Unauthenticated", err)
+	}
+}
+
+func TestServerLimitsCanBeDisabled(t *testing.T) {
+	s := newSetup(t, handshake.ServerConfig{MaxSessionAge: -1, MaxSessionCalls: -1})
+	ctx := ctxT(t)
+	c := s.env.NewClient(s.a, noRekey)
+	cc := s.env.Dial(s.server.Addr, c)
+	if err := check(ctx, cc); err != nil {
+		t.Fatal(err)
+	}
+	s.env.Clock.Advance(10 * time.Hour)
+	if err := check(ctx, cc); err != nil {
+		t.Fatalf("limits disabled: %v", err)
+	}
+}

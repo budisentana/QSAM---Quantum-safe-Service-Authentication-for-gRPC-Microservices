@@ -51,8 +51,9 @@ func DialOptions(src Source) []grpc.DialOption {
 	}
 }
 
-// ServerOptions validate the token on every incoming RPC.
-func ServerOptions(v *Validator) []grpc.ServerOption {
+// ServerOptions validate the token on every incoming RPC with v (a
+// *Validator, or a *CachingValidator for baseline B3).
+func ServerOptions(v TokenValidator) []grpc.ServerOption {
 	check := func(ctx context.Context) (context.Context, bool) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		vals := md.Get(mdKey)

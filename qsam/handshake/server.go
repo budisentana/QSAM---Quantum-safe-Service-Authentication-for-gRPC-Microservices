@@ -21,6 +21,14 @@ import (
 const (
 	DefaultRekeyGrace         = 5 * time.Second // Section 6
 	DefaultMaxSessionsPerConn = 8
+
+	// DefaultServerMaxSessionAge and DefaultServerMaxCalls are the limits
+	// the server enforces on each session (Section 6.1). They sit above
+	// the client's rekey thresholds (DefaultMaxAge, DefaultMaxCalls), so a
+	// client with default settings rekeys before reaching them; they bound
+	// a client that does not rekey.
+	DefaultServerMaxSessionAge = DefaultMaxAge + 10*time.Minute
+	DefaultServerMaxCalls      = 2 * DefaultMaxCalls
 )
 
 // errAuth is the single error returned for any authentication failure, so
@@ -49,6 +57,15 @@ type ServerConfig struct {
 	// CredentialCacheSize bounds the cache; 0 means
 	// credential.DefaultCacheSize.
 	CredentialCacheSize int
+	// MaxSessionAge is the longest the server accepts calls on one
+	// session, counted from its handshake; 0 means
+	// DefaultServerMaxSessionAge and a negative value disables the limit.
+	// It must exceed the clients' MaxAge.
+	MaxSessionAge time.Duration
+	// MaxSessionCalls is the most calls the server accepts on one
+	// session; 0 means DefaultServerMaxCalls and a negative value disables
+	// the limit. It must exceed the clients' MaxCalls.
+	MaxSessionCalls int64
 }
 
 // Server is the server (B) side of QSAM. Wrap the server's TLS credentials
@@ -65,6 +82,8 @@ type Server struct {
 	maxPerCn int
 	mode     Mode
 	cache    *credential.Cache // nil when disabled
+	maxAge   time.Duration     // <= 0: no limit
+	maxCalls uint64            // 0: no limit
 }
 
 // NewServer checks cfg and returns a Server.
@@ -95,6 +114,18 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if !cfg.DisableCredentialCache {
 		s.cache = credential.NewCache(cfg.CredentialCacheSize)
 	}
+	switch {
+	case cfg.MaxSessionAge == 0:
+		s.maxAge = DefaultServerMaxSessionAge
+	case cfg.MaxSessionAge > 0:
+		s.maxAge = cfg.MaxSessionAge
+	}
+	switch {
+	case cfg.MaxSessionCalls == 0:
+		s.maxCalls = DefaultServerMaxCalls
+	case cfg.MaxSessionCalls > 0:
+		s.maxCalls = uint64(cfg.MaxSessionCalls)
+	}
 	return s, nil
 }
 
@@ -122,6 +153,9 @@ type serverSession struct {
 	peerID   string
 	c2s, s2c [KeySize]byte
 	created  time.Time
+	// peerExpiry is the end of the client credential's validity window,
+	// with clock skew: calls after it are rejected (Section 6.1).
+	peerExpiry time.Time
 
 	mu       sync.Mutex
 	window   replay.Window
@@ -196,6 +230,7 @@ func (h handshakeService) Establish(ctx context.Context, req *qsampb.EstablishRe
 
 	if err := s.addSession(cs, &serverSession{
 		sid: keys.SID, peerID: credA.ServiceID, c2s: keys.C2S, s2c: keys.S2C, created: now,
+		peerExpiry: time.Unix(int64(credA.NotAfter), 0).Add(credential.ClockSkew),
 	}, now); err != nil {
 		return nil, err
 	}
@@ -276,6 +311,13 @@ func (s *Server) Authenticate(ctx context.Context, method string, sid, seq, tag,
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if !ss.retireAt.IsZero() && !now.Before(ss.retireAt) {
+		return nil, false
+	}
+	// Server-enforced session limits (Section 6.1): the session's age, the
+	// client credential's validity, and the number of calls. These do not
+	// depend on the client rekeying.
+	if (s.maxAge > 0 && now.Sub(ss.created) >= s.maxAge) || now.After(ss.peerExpiry) ||
+		(s.maxCalls > 0 && ss.calls >= s.maxCalls) {
 		return nil, false
 	}
 	// The replay check comes after the tag check, so forged tags cannot
