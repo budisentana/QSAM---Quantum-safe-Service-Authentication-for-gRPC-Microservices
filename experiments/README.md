@@ -174,6 +174,11 @@ QSAM:
 3. reconnect storms (as QSAM3) with 50 and 200 pods at server CPU
    quotas of 25, 50, 100 and 200 %, with QSAM-nocache.
 
+Storm clients run on 4 hardware threads (4 to 7), as in QSAM3; the
+first QSAM7 run (data/qsam7-20261216T135154Z) gave them only 2, so its
+storm part is not comparable with QSAM3 and was repeated with
+`PARTS=3`.
+
 QSAM in these runs also has the server-enforced session limits of spec
 Section 6.1, which are on by default, so the first part shows their
 per-call cost. Results go to `data/qsam7-<ts>/` (`split/`, `net/`,
