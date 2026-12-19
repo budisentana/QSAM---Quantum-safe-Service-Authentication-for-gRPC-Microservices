@@ -38,7 +38,7 @@ restriction NoReplay:
 rule Session_Established:
   [ Fr(~k), Fr(~sid) ]
   --[ Established($A, $B, ~sid, ~k) ]->
-  [ StA($A, $B, ~sid, ~k), StB($B, $A, ~sid, ~k), !Chan($A, $B, ~sid, ~k) ]
+  [ !StA($A, $B, ~sid, ~k), !StB($B, $A, ~sid, ~k), !Chan($A, $B, ~sid, ~k) ]
 
 // The channel key leaks.
 rule Key_Reveal:
@@ -46,21 +46,23 @@ rule Key_Reveal:
   --[ KeyRev(~sid) ]->
   [ Out(~k) ]
 
+// Session state is persistent: each call reads it and leaves it in
+// place, so the prover never has to unroll a chain of earlier calls to
+// find where the key came from.
 rule A_Rpc:
-  [ StA($A, $B, ~sid, ~k), In(<$q, $method>) ]
+  [ !StA($A, $B, ~sid, ~k), In(<$q, $method>) ]
   --[ SendRpc($A, $B, ~sid, $q, $method) ]->
-  [ StA($A, $B, ~sid, ~k)
-  , Out(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
+  [ Out(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
 
 // $q and $method range over public names: method names and sequence
 // numbers are drawn from a known public set in the real protocol.
 rule B_Rpc:
-  [ StB($B, $A, ~sid, ~k)
+  [ !StB($B, $A, ~sid, ~k)
   , In(<~sid, $q, $method, mac(~k, <'qsam_rpc', ~sid, $q, $method>)>) ]
   --[ SeqUsed(~sid, $q)
     , AcceptRpc($B, $A, ~sid, $q, $method)
     , CommitB($B, $A, ~sid) ]->
-  [ StB($B, $A, ~sid, ~k) ]
+  [ ]
 
 /* ================================================================== */
 

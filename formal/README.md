@@ -13,29 +13,49 @@ Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
 | handshake | `secrecy_channel_key` | verified | 75s | 447 |
 | handshake | `secrecy_channel_key_B` | verified | 34s | 338 |
 | handshake | `injective_agreement_B_to_A` | verified | 333s | 1368 |
+| handshake | `forward_secrecy` | verified | 59s | 447 |
+| handshake | `forward_secrecy_B` | verified | 14s | 111 |
 | bauth | `executable_bauth` | verified | 3s | 11 |
 | bauth | `agreement_A_to_B` | verified | 47s | 382 |
 | bauth | `channel_binding` | verified | 13s | 150 |
 | rpc | `executable_rpc` | verified | 1s | 8 |
-| rpc | `composition_session_exists` | verified (vacuous) | 1s | 167 |
-| rpc | `key_secret` | not closed | | |
-| rpc | `channel_binding` | not closed | | |
+| rpc | `composition_session_exists` | verified (vacuous) | <1s | 7 |
+| rpc | `key_secret` | verified | 1s | 3 |
+| rpc | `channel_binding` | verified | <1s | 13 |
 
-Every security property is machine-checked. Both directions of
-authentication, key secrecy on both sides, channel binding and TLS
-exporter binding are proved over the real handshake with real derived
-keys.
+Times for the forward secrecy and rpc lemmas were measured on a
+different machine from the others (Maude 3.2).
+
+Both directions of authentication, key secrecy on both sides, forward
+secrecy, first-call channel binding and TLS exporter binding are proved
+over the real handshake with real derived keys. Channel binding for
+every later call is proved in `rpc`, over an abstract handshake.
+
+Forward secrecy holds on A's side with no assumption about TLS, because
+A completes only after a correct `conf_B`. On B's side it needs an
+honest TLS connection: without the `TlsHonest` premise Tamarin finds an
+attack (the peer is the adversary, who later opens `ct_A` with a
+revealed `dk_A`). In both cases the protection comes from the TLS
+exporter; the long-term KEM keys give none by themselves.
 
 ### What is not covered
 
-The `bauth` theory models **one call per channel**: its two per-call
-rules consume their session state rather than looping. Protection
-against replaying a tag within a channel therefore rests on the
-sequence window of spec Section 5.3, which is not machine-checked. The
-`rpc` theory does model the unbounded loop and the window, but its two
-substantive lemmas exhausted a 3.5 GB heap, and its
-`composition_session_exists` is vacuous by construction -- it is
-retained only to show the composition is wired up, not as a result.
+The `bauth` theory models **one call per channel** over the real
+handshake. The `rpc` theory models any number of calls, but over an
+abstract handshake (a fresh key and session id), and the composition
+of the two is argued rather than machine-checked. Its replay window is
+the `NoReplay` restriction, so replay protection (spec Section 5.3) is
+assumed there, not proved; it rests on the window implementation and
+its unit tests. Rekeying and the server-enforced limits are not
+modelled. `composition_session_exists` is vacuous by construction --
+it is retained only to show the composition is wired up, not as a
+result.
+
+The `rpc` lemmas closed once session state was made persistent
+(`!StA`, `!StB`) instead of being consumed and re-created by every
+call; with the looping linear facts, `key_secret` did not finish in
+3 minutes. Persistent state allows every behaviour of the looping
+version, so the safety lemmas still hold for it.
 
 Reproduce with `bash formal/run.sh`.
 
@@ -57,13 +77,12 @@ standard practice for a key exchange plus a record layer:
   single-shot rather than looping, which is what lets B's
   authentication of A and channel binding be proved over the real
   derived keys.
-- `qsam-rpc.spthy` abstracts the handshake to a fresh key and adds the
-  unbounded call loop and the replay window. Two of its lemmas do not
-  close; `qsam-bauth.spthy` supersedes it for the properties that
-  matter.
+- `qsam-rpc.spthy` abstracts the handshake to a fresh key and adds
+  unbounded calls and the replay window, proving channel binding for
+  every call.
 
 Dropping the per-RPC rules from the handshake theory is sound for its
-four properties: those rules only consume session state and emit MACs
+properties: those rules only consume session state and emit MACs
 under the channel key, a MAC cannot reveal its key in this symbolic
 theory, and nothing from that layer feeds back into the handshake.
 

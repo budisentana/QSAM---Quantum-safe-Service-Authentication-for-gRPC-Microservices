@@ -7,7 +7,7 @@ begin
   the Dolev-Yao model. The per-RPC layer (Section 5) is analysed in
   qsam-rpc.spthy and composed with this one; see formal/README.md.
 
-  Dropping the per-RPC rules here is sound for these four properties.
+  Dropping the per-RPC rules here is sound for these properties.
   Those rules consume the session state and emit MACs under the channel
   key; in this symbolic theory a MAC cannot reveal its key, and no rule
   feeds anything from that layer back into the handshake.
@@ -217,6 +217,35 @@ lemma injective_agreement_B_to_A:
           & not (Ex A2 B2 #i2. CommitA(A2, B2, th) @ #i2 & not (#i2 = #i)))
        | (Ex #r. LtkRev(B) @ #r)
        | (Ex #r. CredForged(B) @ #r) )"
+
+// (5) Forward secrecy, A's side. The channel key of a session A has
+// completed stays secret even if both services' decapsulation keys are
+// revealed afterwards. No premise about TLS is needed: A completes only
+// after a correct conf_B, which before any compromise forces an honest
+// B on the same TLS connection, and that connection's exporter secret
+// is not revealed by a later key compromise. The KEM keys alone give
+// no forward secrecy; the exporter supplies it.
+lemma forward_secrecy:
+  "All A B th sid k x #i.
+       SessionA(A, B, th, sid, k, x) @ #i
+     & not (Ex #r. LtkRev(A) @ #r & #r < #i)
+     & not (Ex #r. LtkRev(B) @ #r & #r < #i)
+     & not (Ex #r. CredForged(A) @ #r)
+     & not (Ex #r. CredForged(B) @ #r)
+   ==> not (Ex #j. K(k) @ #j)"
+
+// (6) Forward secrecy, B's side. B has no key confirmation from A, so
+// here the TLS connection must be honest: otherwise the peer may be
+// the adversary, who later opens ct_A with a revealed dk_A.
+lemma forward_secrecy_B:
+  "All A B th sid k x #i #t.
+       SessionB(B, A, th, sid, k, x) @ #i
+     & TlsHonest(x) @ #t
+     & not (Ex #r. LtkRev(A) @ #r & #r < #i)
+     & not (Ex #r. LtkRev(B) @ #r & #r < #i)
+     & not (Ex #r. CredForged(A) @ #r)
+     & not (Ex #r. CredForged(B) @ #r)
+   ==> not (Ex #j. K(k) @ #j)"
 
 /*
   Key-compromise impersonation (spec Section 9) is deliberately not
