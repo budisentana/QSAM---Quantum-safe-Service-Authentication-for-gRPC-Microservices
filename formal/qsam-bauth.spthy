@@ -3,17 +3,15 @@ begin
 
 /*
   QSAM: Quantum-Safe Authentication for Microservices.
-  The handshake plus exactly one accepted call, so that B's
-  authentication of A can be stated directly rather than inferred by
-  composition. Both per-call rules consume their session state instead
-  of looping; the unbounded loop is what made the combined model in
-  qsam.spthy intractable. The per-RPC layer (Section 5) is analysed in
-  qsam-rpc.spthy and composed with this one; see formal/README.md.
-
-  Dropping the per-RPC rules here is sound for these four properties.
-  Those rules consume the session state and emit MACs under the channel
-  key; in this symbolic theory a MAC cannot reveal its key, and no rule
-  feeds anything from that layer back into the handshake.
+  The handshake plus any number of calls on each channel, so that B's
+  authentication of A and the binding of every call can be stated over
+  the real handshake and its derived keys. Session state after the
+  handshake is persistent (!StA2, !StB1): each call reads it and leaves
+  it in place. That allows every behaviour of a looping state machine,
+  so safety lemmas proved here hold for it, and it avoids the unrolling
+  that made the combined model in qsam.spthy intractable. The replay
+  window is not modelled here; replay protection rests on the window
+  implementation (spec Section 5.3).
 
   Abstractions
   ------------
@@ -143,7 +141,7 @@ rule B_1:
   , Fr(~ra), Fr(~nb) ]
   --[ RunningB($B, $A, th)
     , SessionB($B, $A, th, sid, kc2s, ~x) ]->
-  [ StB1($B, $A, th, sid, kc2s)
+  [ !StB1($B, $A, th, sid, kc2s)
   , Out(<ctA, ~nb, sid, mac(kconf, <'B', th>)>) ]
 
 // A checks the key confirmation: this is where A authenticates B.
@@ -161,19 +159,19 @@ rule A_2:
   --[ CommitA($A, $B, th)
     , RunningA($A, $B, th)
     , SessionA($A, $B, th, sid, kc2s, ~x) ]->
-  [ StA2($A, $B, th, sid, kc2s) ]
+  [ !StA2($A, $B, th, sid, kc2s) ]
 
 /* ------------------------------------------------------------------ */
-/* One call (spec Section 5), single-shot                              */
+/* Calls (spec Section 5), any number per channel                     */
 /* ------------------------------------------------------------------ */
 
-rule A_Rpc_once:
-  [ StA2($A, $B, th, sid, kc2s), In(<$q, $method>) ]
+rule A_Rpc:
+  [ !StA2($A, $B, th, sid, kc2s), In(<$q, $method>) ]
   --[ SendRpc($A, $B, th, sid, $q, $method) ]->
   [ Out(<sid, $q, $method, mac(kc2s, <'qsam_rpc', sid, $q, $method>)>) ]
 
-rule B_Accept_once:
-  [ StB1($B, $A, th, sid, kc2s)
+rule B_Accept:
+  [ !StB1($B, $A, th, sid, kc2s)
   , In(<sid, $q, $method, mac(kc2s, <'qsam_rpc', sid, $q, $method>)>) ]
   --[ AcceptRpc($B, $A, th, sid, $q, $method)
     , CommitB($B, $A, th) ]->
@@ -188,6 +186,18 @@ lemma executable_bauth:
   "Ex A B th #i #j.
        CommitA(A, B, th) @ #i
      & CommitB(B, A, th) @ #j
+     & not (A = B)
+     & not (Ex S #r. LtkRev(S) @ #r)
+     & not (Ex S #r. CredForged(S) @ #r)"
+
+// Sanity: B can accept two different calls on one channel, so the
+// lemmas below cover repeated calls and not just the first.
+lemma executable_two_calls:
+  exists-trace
+  "Ex A B th sid q1 q2 m #i #j.
+       AcceptRpc(B, A, th, sid, q1, m) @ #i
+     & AcceptRpc(B, A, th, sid, q2, m) @ #j
+     & not (q1 = q2)
      & not (A = B)
      & not (Ex S #r. LtkRev(S) @ #r)
      & not (Ex S #r. CredForged(S) @ #r)"

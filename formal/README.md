@@ -16,8 +16,9 @@ Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
 | handshake | `forward_secrecy` | verified | 59s | 447 |
 | handshake | `forward_secrecy_B` | verified | 14s | 111 |
 | bauth | `executable_bauth` | verified | 3s | 11 |
-| bauth | `agreement_A_to_B` | verified | 47s | 382 |
-| bauth | `channel_binding` | verified | 13s | 150 |
+| bauth | `executable_two_calls` | verified | <1s | 12 |
+| bauth | `agreement_A_to_B` | verified | 72s | 382 |
+| bauth | `channel_binding` | verified | 22s | 150 |
 | rpc | `executable_rpc` | verified | 1s | 8 |
 | rpc | `composition_session_exists` | verified (vacuous) | <1s | 7 |
 | rpc | `key_secret` | verified | 1s | 3 |
@@ -40,22 +41,21 @@ exporter; the long-term KEM keys give none by themselves.
 
 ### What is not covered
 
-The `bauth` theory models **one call per channel** over the real
-handshake. The `rpc` theory models any number of calls, but over an
-abstract handshake (a fresh key and session id), and the composition
-of the two is argued rather than machine-checked. Its replay window is
-the `NoReplay` restriction, so replay protection (spec Section 5.3) is
-assumed there, not proved; it rests on the window implementation and
-its unit tests. Rekeying and the server-enforced limits are not
-modelled. `composition_session_exists` is vacuous by construction --
-it is retained only to show the composition is wired up, not as a
-result.
+The `bauth` theory models the real handshake followed by **any number
+of calls** per channel; `executable_two_calls` confirms that B can
+accept two different calls on one channel. Session state after the
+handshake is persistent (`!StA2`, `!StB1`). That allows every
+behaviour of a looping state machine, so the safety lemmas hold for
+it, and it is what lets the proofs close: with linear state consumed
+and re-created by each call, the combined model did not terminate.
 
-The `rpc` lemmas closed once session state was made persistent
-(`!StA`, `!StB`) instead of being consumed and re-created by every
-call; with the looping linear facts, `key_secret` did not finish in
-3 minutes. Persistent state allows every behaviour of the looping
-version, so the safety lemmas still hold for it.
+Replay protection (spec Section 5.3) is not proved. `bauth` has no
+replay window, and the `rpc` theory assumes one through the `NoReplay`
+restriction; replay protection rests on the window implementation and
+its unit tests. Rekeying and the server-enforced limits are not
+modelled. The `rpc` theory, over an abstract handshake, is kept for
+reference; `bauth` now supersedes it. `composition_session_exists` is
+vacuous by construction.
 
 Reproduce with `bash formal/run.sh`.
 
@@ -73,10 +73,9 @@ standard practice for a key exchange plus a record layer:
 - `qsam-handshake.spthy` proves the handshake delivers a channel key
   that is fresh, secret while neither peer's long-term key nor its
   credential is compromised, and injectively agreed.
-- `qsam-bauth.spthy` adds exactly one accepted call to the handshake,
-  single-shot rather than looping, which is what lets B's
-  authentication of A and channel binding be proved over the real
-  derived keys.
+- `qsam-bauth.spthy` adds any number of calls to the handshake, with
+  persistent session state, which lets B's authentication of A and the
+  binding of every call be proved over the real derived keys.
 - `qsam-rpc.spthy` abstracts the handshake to a fresh key and adds
   unbounded calls and the replay window, proving channel binding for
   every call.
