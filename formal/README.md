@@ -8,24 +8,21 @@ Tamarin 1.12.0, Maude 3.5.1, single-threaded, 3.5 GB heap cap.
 
 | Theory | Lemma | Result | Time | Steps |
 | --- | --- | --- | ---: | ---: |
-| handshake | `executable` | verified | 6s | 11 |
+| handshake | `executable` | verified | 3s | 11 |
 | handshake | `tls_exporter_binding` | verified | 1s | 2 |
-| handshake | `secrecy_channel_key` | verified | 75s | 447 |
-| handshake | `secrecy_channel_key_B` | verified | 34s | 338 |
-| handshake | `injective_agreement_B_to_A` | verified | 333s | 1368 |
-| handshake | `forward_secrecy` | verified | 59s | 447 |
-| handshake | `forward_secrecy_B` | verified | 14s | 111 |
-| bauth | `executable_bauth` | verified | 3s | 11 |
-| bauth | `executable_two_calls` | verified | <1s | 12 |
-| bauth | `agreement_A_to_B` | verified | 72s | 382 |
-| bauth | `channel_binding` | verified | 22s | 150 |
-| rpc | `executable_rpc` | verified | 1s | 8 |
-| rpc | `composition_session_exists` | verified (vacuous) | <1s | 7 |
-| rpc | `key_secret` | verified | 1s | 3 |
-| rpc | `channel_binding` | verified | <1s | 13 |
-
-Times for the forward secrecy and rpc lemmas were measured on a
-different machine from the others (Maude 3.2).
+| handshake | `secrecy_channel_key` | verified | 42s | 447 |
+| handshake | `secrecy_channel_key_B` | verified | 40s | 338 |
+| handshake | `injective_agreement_B_to_A` | verified | 185s | 1368 |
+| handshake | `forward_secrecy` | verified | 42s | 447 |
+| handshake | `forward_secrecy_B` | verified | 11s | 111 |
+| bauth | `executable_bauth` | verified | 4s | 11 |
+| bauth | `executable_two_calls` | verified | 4s | 12 |
+| bauth | `agreement_A_to_B` | verified | 54s | 382 |
+| bauth | `channel_binding` | verified | 16s | 150 |
+| rpc | `executable_rpc` | verified | 0s | 5 |
+| rpc | `composition_session_exists` | verified (vacuous) | 0s | 7 |
+| rpc | `key_secret` | verified | 0s | 3 |
+| rpc | `channel_binding` | verified | 1s | 13 |
 
 Both directions of authentication, key secrecy on both sides, forward
 secrecy, first-call channel binding and TLS exporter binding are proved
